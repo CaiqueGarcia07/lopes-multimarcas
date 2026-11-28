@@ -417,7 +417,7 @@ export default function Mercado({ veiculos, api, onRecarregar }) {
 
               <p className="flex flex-wrap items-center gap-1 text-[0.76rem] text-muted-foreground">
                 Fonte: {mes.fonte || 'Fenauto'}, transferências de usados e seminovos no mês.
-                {mes.fonte_url && (
+                {/^https:\/\//i.test(mes.fonte_url || '') && (
                   <a href={mes.fonte_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
                     Ver publicação <ExternalLink className="size-3" />
                   </a>

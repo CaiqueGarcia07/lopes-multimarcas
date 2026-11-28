@@ -174,6 +174,17 @@ Execute [`supabase/schema-crm-v7.sql`](supabase/schema-crm-v7.sql) no SQL Editor
 - **Vitrine**: chaves "Publicado" e "Destaque", marca, modelo, versão, motor, opcionais e descrição de cada carro.
 - As regras ficam em Administração → Automações; o `pg_cron` roda `executar_automacoes()` a cada 15 minutos.
 
+## Segurança (fase 8)
+
+Execute [`supabase/schema-crm-v8.sql`](supabase/schema-crm-v8.sql) no SQL Editor depois da v7:
+
+- Só quem está em **Administração → Equipe** (tabela `perfis`) acessa fichas, estoque, anexos e fotos. Uma conta criada por fora não vê nada. **Antes de rodar**, confira que todo usuário da equipe tem perfil.
+- Regras das automações só o admin altera; a equipe continua editando os modelos de WhatsApp.
+- Formulário público: até 20 fichas a cada 10 minutos e dados de até 64 KB.
+- Buckets só aceitam imagem (fotos) e imagem/PDF (anexos), com limite de tamanho.
+- A placa sai da vitrine pública.
+- No painel do Supabase, deixe **Authentication → Sign In / Providers → Allow new users to sign up** desligado; a equipe é criada em *Authentication → Users*.
+
 ### Cadastro de veículo pela placa
 
 No cadastro de veículo, a placa preenche marca, modelo, versão, anos, cor, combustível e câmbio, e vincula o carro à FIPE. Se houver mais de uma versão possível, o vendedor escolhe a certa. Preço de venda, KM e observações ficam em branco.

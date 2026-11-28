@@ -255,6 +255,13 @@ Deno.serve(async (req) => {
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: sessao, error: erroSessao } = jwt ? await supabase.auth.getUser(jwt) : { data: null, error: true };
     if (erroSessao || !sessao?.user) throw new Erro('Entre no CRM para consultar placas.', 401);
+    // Estar logado não basta: só quem está cadastrado na equipe (tabela perfis).
+    const { data: perfil } = await supabase
+      .from('perfis')
+      .select('email')
+      .eq('email', (sessao.user.email || '').toLowerCase())
+      .maybeSingle();
+    if (!perfil) throw new Erro('Seu usuário não faz parte da equipe do CRM.', 403);
 
     const { placa: entrada, atualizar } = await req.json().catch(() => ({}));
     const placa = String(entrada || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

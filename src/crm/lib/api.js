@@ -172,7 +172,7 @@ export function createSupabaseApi(client, userEmail) {
     },
 
     async executarAutomacoes() {
-      return unwrap(await client.rpc('executar_automacoes'));
+      return unwrap(await client.rpc('executar_automacoes_api'));
     },
 
     // Tarefa criada por gatilho (lead novo, venda, cron) aparece sem recarregar.
