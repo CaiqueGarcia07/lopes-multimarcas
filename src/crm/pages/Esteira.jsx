@@ -7,13 +7,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils.js';
 
 import { EsperaPill, PageHeading } from '../components/Pills.jsx';
+import { SlaPill } from '../components/Tarefas.jsx';
+import { nomeVendedor } from '../lib/automacoes.js';
 import { CORES, STATUS_META, STATUS_OPTIONS, esperaInfo, fmtBRL, nomeDa, regiaoDa } from '../lib/format.js';
 
 const COLUNAS = Object.entries(STATUS_META)
   .filter(([, meta]) => meta.esteira)
   .map(([status, meta]) => ({ status, meta }));
 
-export default function Esteira({ fichas, api, onAtualizar, onRecarregar, onAbrirFicha }) {
+export default function Esteira({ cfg, perfis = [], fichas, api, onAtualizar, onRecarregar, onAbrirFicha }) {
   const [selecionadas, setSelecionadas] = useState([]);
   const [statusMassa, setStatusMassa] = useState('em_analise');
   const [movendo, setMovendo] = useState(false);
@@ -151,10 +153,13 @@ export default function Esteira({ fichas, api, onAtualizar, onRecarregar, onAbri
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[0.75rem] text-muted-foreground">
                       <EsperaPill ficha={ficha} />
+                      <SlaPill ficha={ficha} cfg={cfg} />
                       {ficha.valor_venda_centavos ? (
                         <span className="font-semibold tabular-nums">{fmtBRL(ficha.valor_venda_centavos)}</span>
                       ) : null}
-                      <span className="truncate">{regiaoDa(ficha) || '—'}</span>
+                      <span className="truncate">
+                        {nomeVendedor(ficha.responsavel, perfis) || regiaoDa(ficha) || '—'}
+                      </span>
                     </div>
                   </div>
                 );

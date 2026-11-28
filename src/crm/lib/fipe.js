@@ -2,35 +2,63 @@
 // 500 consultas por dia). A tabela muda uma vez por mês, então cada carro do
 // estoque guarda os códigos de marca/modelo/ano e o último valor consultado.
 
-const BASE = 'https://parallelum.com.br/fipe/api/v1/carros';
+const BASE = 'https://parallelum.com.br/fipe/api/v1';
+
+/** Tipo da tabela FIPE: 'carros' (padrão), 'motos' ou 'caminhoes'. */
+const tipoValido = (tipo) => (['motos', 'caminhoes'].includes(tipo) ? tipo : 'carros');
 
 const cacheListas = new Map();
 
-async function pegar(caminho) {
-  const resposta = await fetch(`${BASE}${caminho}`);
+async function pegar(caminho, tipo) {
+  const resposta = await fetch(`${BASE}/${tipoValido(tipo)}${caminho}`);
   if (resposta.status === 429) throw new Error('Limite diário da FIPE atingido. Tente amanhã.');
   if (!resposta.ok) throw new Error(`A consulta à FIPE falhou (${resposta.status}).`);
   return resposta.json();
 }
 
-async function lista(caminho) {
-  if (!cacheListas.has(caminho)) {
+async function lista(caminho, tipo) {
+  const chave = `${tipoValido(tipo)}${caminho}`;
+  if (!cacheListas.has(chave)) {
     cacheListas.set(
-      caminho,
-      pegar(caminho).catch((erro) => {
-        cacheListas.delete(caminho);
+      chave,
+      pegar(caminho, tipo).catch((erro) => {
+        cacheListas.delete(chave);
         throw erro;
       }),
     );
   }
-  return cacheListas.get(caminho);
+  return cacheListas.get(chave);
 }
 
-export const listarMarcas = () => lista('/marcas');
+export const listarMarcas = (tipo) => lista('/marcas', tipo);
 
-export const listarModelos = async (marca) => (await lista(`/marcas/${marca}/modelos`)).modelos;
+export const listarModelos = async (marca, tipo) => (await lista(`/marcas/${marca}/modelos`, tipo)).modelos;
 
-export const listarAnos = (marca, modelo) => lista(`/marcas/${marca}/modelos/${modelo}/anos`);
+/** Anos/combustíveis que existem na marca ("2024-5" = 2024 flex). */
+export const listarAnosDaMarca = async (marca, tipo) => (await lista(`/marcas/${marca}/modelos`, tipo)).anos || [];
+
+const TIPO_V2 = { carros: 'cars', motos: 'motorcycles', caminhoes: 'trucks' };
+
+/** Códigos dos modelos da marca vendidos num ano/combustível (API v2 da Parallelum). */
+export async function codigosModelosDoAno(marca, anoCodigo, tipo) {
+  const chave = `v2/${tipoValido(tipo)}/${marca}/${anoCodigo}`;
+  if (!cacheListas.has(chave)) {
+    const url = `https://fipe.parallelum.com.br/api/v2/${TIPO_V2[tipoValido(tipo)]}/brands/${marca}/years/${anoCodigo}/models`;
+    cacheListas.set(
+      chave,
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((lista) => (Array.isArray(lista) ? lista.map((m) => String(m.code)) : []))
+        .catch(() => {
+          cacheListas.delete(chave);
+          return [];
+        }),
+    );
+  }
+  return cacheListas.get(chave);
+}
+
+export const listarAnos = (marca, modelo, tipo) => lista(`/marcas/${marca}/modelos/${modelo}/anos`, tipo);
 
 /** "R$ 85.608,00" → 8560800 */
 export const valorEmCentavos = (texto) => Number(String(texto || '').replace(/\D/g, '')) || null;
@@ -39,6 +67,7 @@ export const valorEmCentavos = (texto) => Number(String(texto || '').replace(/\D
 export async function consultarValor(vinculo) {
   const dados = await pegar(
     `/marcas/${vinculo.marca.codigo}/modelos/${vinculo.modelo.codigo}/anos/${vinculo.ano.codigo}`,
+    vinculo.tipo,
   );
   return {
     ...vinculo,

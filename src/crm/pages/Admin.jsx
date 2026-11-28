@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.j
 import { cn } from '@/lib/utils.js';
 
 import { CAMPOS_CATALOGO, CATALOGO, configPadrao, mesclarConfig } from '../../config/formulario.js';
+import { ConfigAutomacoes, GestaoEquipe } from '../components/AdminAutomacoes.jsx';
 import { PageHeading } from '../components/Pills.jsx';
 
 const descricaoDaSecao = (id) => CATALOGO.find((s) => s.id === id)?.descricao || '';
@@ -128,134 +129,7 @@ function SecaoConfig({ secao, indice, total, onMudar, onMover }) {
   );
 }
 
-function GestaoAcessos({ api }) {
-  const [perfis, setPerfis] = useState([]);
-  const [email, setEmail] = useState('');
-  const [papel, setPapel] = useState('equipe');
-  const [erro, setErro] = useState('');
-  const [salvando, setSalvando] = useState(false);
-
-  const recarregar = () => api.listPerfis().then(setPerfis).catch(() => setPerfis([]));
-
-  useEffect(() => {
-    recarregar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
-
-  const adicionar = async (event) => {
-    event.preventDefault();
-    if (!email.trim()) return;
-    setSalvando(true);
-    setErro('');
-    try {
-      await api.salvarPerfil(email, papel);
-      setEmail('');
-      await recarregar();
-    } catch (error) {
-      setErro(`Não foi possível salvar: ${error.message}`);
-    } finally {
-      setSalvando(false);
-    }
-  };
-
-  const remover = async (perfil) => {
-    // eslint-disable-next-line no-alert
-    if (!window.confirm(`Remover o acesso de ${perfil.email}?`)) return;
-    try {
-      await api.removerPerfil(perfil.email);
-      await recarregar();
-    } catch (error) {
-      setErro(`Não foi possível remover: ${error.message}`);
-    }
-  };
-
-  return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ShieldCheck className="size-4 text-brand-strong dark:text-brand" /> Quem acessa o CRM
-        </CardTitle>
-        <p className="text-[0.82rem] text-muted-foreground">
-          <strong className="text-foreground">Equipe</strong> usa fichas, esteira e estoque.{' '}
-          <strong className="text-foreground">Admin</strong> também configura o formulário e os acessos.
-        </p>
-      </CardHeader>
-
-      <CardContent className="flex flex-col gap-4">
-        <Alert variant="info">
-          <AlertDescription>
-            O e-mail precisa existir em <strong>Authentication → Users</strong> no Supabase. Cadastrar aqui só define o
-            papel — não cria a conta nem a senha.
-          </AlertDescription>
-        </Alert>
-
-        <form onSubmit={adicionar} className="flex min-w-0 flex-wrap items-end gap-3">
-          <div className="flex min-w-[14rem] flex-1 flex-col gap-2">
-            <Label htmlFor="perfil-email">E-mail</Label>
-            <Input
-              id="perfil-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="pessoa@lopesmultimarcas.com.br"
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="perfil-papel">Papel</Label>
-            <Select value={papel} onValueChange={setPapel}>
-              <SelectTrigger id="perfil-papel" className="w-[9rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="equipe">Equipe</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button variant="brand" type="submit" disabled={salvando || !email.trim()}>
-            <UserPlus /> {salvando ? 'Salvando...' : 'Definir papel'}
-          </Button>
-        </form>
-
-        {erro && (
-          <Alert variant="destructive">
-            <AlertDescription>{erro}</AlertDescription>
-          </Alert>
-        )}
-
-        <ul className="flex flex-col gap-2">
-          {perfis.map((perfil) => (
-            <li
-              key={perfil.email}
-              className="flex min-w-0 items-center gap-3 rounded-md border border-border px-3 py-2.5"
-            >
-              <span className="min-w-0 flex-1 truncate text-[0.88rem]">{perfil.email}</span>
-              <Badge variant={perfil.papel === 'admin' ? 'brand' : 'outline'}>
-                {perfil.papel === 'admin' ? 'Admin' : 'Equipe'}
-              </Badge>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => remover(perfil)}
-                aria-label={`Remover ${perfil.email}`}
-                className="shrink-0 text-destructive hover:bg-destructive/10"
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-          {perfis.length === 0 && (
-            <li className="rounded-md border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
-              Nenhum papel definido ainda.
-            </li>
-          )}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-export default function Admin({ api }) {
+export default function Admin({ api, cfg, onCfgSalva, onPerfisMudaram, onAutomacoesExecutadas }) {
   const [config, setConfig] = useState(() => configPadrao());
   const [original, setOriginal] = useState(null);
   const [salvando, setSalvando] = useState(false);
@@ -331,7 +205,8 @@ export default function Admin({ api }) {
       <Tabs defaultValue="formulario">
         <TabsList>
           <TabsTrigger value="formulario">Formulário</TabsTrigger>
-          <TabsTrigger value="acessos">Acessos</TabsTrigger>
+          <TabsTrigger value="equipe">Equipe</TabsTrigger>
+          <TabsTrigger value="automacoes">Automações</TabsTrigger>
         </TabsList>
 
         <TabsContent value="formulario" className="flex min-w-0 flex-col gap-4">
@@ -392,8 +267,12 @@ export default function Admin({ api }) {
           ))}
         </TabsContent>
 
-        <TabsContent value="acessos">
-          <GestaoAcessos api={api} />
+        <TabsContent value="automacoes">
+          <ConfigAutomacoes api={api} cfg={cfg} onSalvo={onCfgSalva} onExecutado={onAutomacoesExecutadas} />
+        </TabsContent>
+
+        <TabsContent value="equipe">
+          <GestaoEquipe api={api} onPerfisMudaram={onPerfisMudaram} />
         </TabsContent>
       </Tabs>
     </div>

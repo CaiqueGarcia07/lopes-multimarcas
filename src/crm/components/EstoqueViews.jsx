@@ -1,4 +1,4 @@
-import { CarFront, Images, Pencil, Trash2 } from 'lucide-react';
+import { CarFront, Hourglass, Images, Pencil, Trash2 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge.jsx';
 import { Button } from '@/components/ui/button.jsx';
@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table.jsx';
 import { cn } from '@/lib/utils.js';
 
+import { diasNoEstoque, faixaParado } from '../lib/automacoes.js';
 import { CORES, fmtBRL, fmtKm } from '../lib/format.js';
 import { anoCompleto, capaDe, fichaTecnica, fotosDe, percentualGastos, totalGastos, valorLiquido } from '../lib/veiculo.js';
 
@@ -16,6 +17,20 @@ export const STATUS_VEICULO = {
 };
 
 const metaDe = (veiculo) => STATUS_VEICULO[veiculo.status] || STATUS_VEICULO.disponivel;
+
+/** Carro disponível há mais tempo que a primeira faixa de alerta. */
+export function ParadoBadge({ veiculo, cfg, className }) {
+  if (!faixaParado(veiculo, cfg)) return null;
+  return (
+    <Badge
+      variant="outline"
+      title="Tempo no pátio acima do limite de alerta"
+      className={cn('border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300', className)}
+    >
+      <Hourglass /> {diasNoEstoque(veiculo)} dias
+    </Badge>
+  );
+}
 
 /** Capa do veículo; sem foto cadastrada mostra um marcador neutro. */
 function Capa({ veiculo, url, className }) {
@@ -86,7 +101,7 @@ function LinhaGastos({ veiculo }) {
 }
 
 /** Galeria: foco na foto do carro, para reconhecer o veículo de relance. */
-export function VisaoGaleria({ veiculos, fichasPorVeiculo, url, onEditar, onExcluir }) {
+export function VisaoGaleria({ veiculos, fichasPorVeiculo, url, onEditar, onExcluir, cfg }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {veiculos.map((veiculo) => {
@@ -96,10 +111,11 @@ export function VisaoGaleria({ veiculos, fichasPorVeiculo, url, onEditar, onExcl
           <Card key={veiculo.id} className="group overflow-hidden transition-shadow hover:shadow-lift">
             <div className="relative">
               <Capa veiculo={veiculo} url={url} className="aspect-[4/3]" />
-              <div className="absolute top-3 left-3">
+              <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 <Badge variant="outline" className={cn(CORES[meta.cor].pill, 'bg-card/90 backdrop-blur-[2px]')}>
                   {meta.label}
                 </Badge>
+                <ParadoBadge veiculo={veiculo} cfg={cfg} className="bg-card/90" />
               </div>
               <div className="absolute top-2 right-2 rounded-lg bg-card/90 p-0.5">
                 <Acoes veiculo={veiculo} onEditar={onEditar} onExcluir={onExcluir} />
@@ -142,7 +158,7 @@ export function VisaoGaleria({ veiculos, fichasPorVeiculo, url, onEditar, onExcl
 }
 
 /** Grade: sem foto, densidade maior — bom para conferir dados. */
-export function VisaoGrade({ veiculos, fichasPorVeiculo, onEditar, onExcluir }) {
+export function VisaoGrade({ veiculos, fichasPorVeiculo, onEditar, onExcluir, cfg }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {veiculos.map((veiculo) => {
@@ -152,9 +168,12 @@ export function VisaoGrade({ veiculos, fichasPorVeiculo, onEditar, onExcluir }) 
           <Card key={veiculo.id} className="group transition-shadow hover:shadow-lift">
             <CardContent className="flex flex-col gap-3 py-5">
               <div className="flex items-center justify-between gap-3">
-                <Badge variant="outline" className={CORES[meta.cor].pill}>
-                  {meta.label}
-                </Badge>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant="outline" className={CORES[meta.cor].pill}>
+                    {meta.label}
+                  </Badge>
+                  <ParadoBadge veiculo={veiculo} cfg={cfg} />
+                </div>
                 <Acoes veiculo={veiculo} onEditar={onEditar} onExcluir={onExcluir} />
               </div>
 
@@ -194,7 +213,7 @@ export function VisaoGrade({ veiculos, fichasPorVeiculo, onEditar, onExcluir }) 
 }
 
 /** Lista: uma linha por carro, para comparar preço, gasto e margem. */
-export function VisaoLista({ veiculos, fichasPorVeiculo, url, onEditar, onExcluir }) {
+export function VisaoLista({ veiculos, fichasPorVeiculo, url, onEditar, onExcluir, cfg }) {
   return (
     <Card className="overflow-hidden">
       <Table className="min-w-[64rem]">
@@ -240,9 +259,12 @@ export function VisaoLista({ veiculos, fichasPorVeiculo, url, onEditar, onExclui
                 </TableCell>
                 <TableCell className="text-right font-semibold tabular-nums">{fmtBRL(valorLiquido(veiculo))}</TableCell>
                 <TableCell>
-                  <Badge variant="outline" className={CORES[meta.cor].pill}>
-                    {meta.label}
-                  </Badge>
+                  <div className="flex flex-col items-start gap-1">
+                    <Badge variant="outline" className={CORES[meta.cor].pill}>
+                      {meta.label}
+                    </Badge>
+                    <ParadoBadge veiculo={veiculo} cfg={cfg} />
+                  </div>
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end">

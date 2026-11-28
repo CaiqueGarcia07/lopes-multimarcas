@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
+  CarFront,
+  LoaderCircle,
+  Shuffle,
+  Timer,
   BadgeCheck,
   CircleDollarSign,
   Eye,
@@ -18,7 +23,17 @@ import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { cn } from '@/lib/utils.js';
 
 import { BarrasHorizontais, BarrasVerticais, Destaque } from '../components/Charts.jsx';
+import { useModelosMensagem } from '../components/EnviarWhatsApp.jsx';
 import FilaContato from '../components/FilaContato.jsx';
+import { SlaPill, TarefaLinha } from '../components/Tarefas.jsx';
+import {
+  diasNoEstoque,
+  nomeVendedor,
+  slaInfo,
+  sugestaoPreco,
+  tarefasDe,
+  tarefasPendentesHoje,
+} from '../lib/automacoes.js';
 import { EsperaPill, PageHeading, StatusPill } from '../components/Pills.jsx';
 import { STATUS_META, corDoStatus, esperaInfo, fmtBRL, fmtDate, nomeDa } from '../lib/format.js';
 import { TIPOS_GASTO, gastosDe, totalGastos } from '../lib/veiculo.js';
@@ -57,7 +72,44 @@ function Kpi({ icon: Icon, label, valor, detalhe, tom = 'brand' }) {
   );
 }
 
-export default function Dashboard({ fichas, veiculos = [], carregando, onAbrirFicha, onIrPara, api, onAtualizar }) {
+function BotaoRepassar({ ficha, onRepassar }) {
+  const [repassando, setRepassando] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={repassando}
+      title="Passar para o próximo vendedor do rodízio"
+      onClick={async () => {
+        setRepassando(true);
+        try {
+          await onRepassar(ficha.id);
+        } finally {
+          setRepassando(false);
+        }
+      }}
+    >
+      {repassando ? <LoaderCircle className="animate-spin" /> : <Shuffle />} Repassar
+    </Button>
+  );
+}
+
+export default function Dashboard({
+  fichas,
+  veiculos = [],
+  carregando,
+  onAbrirFicha,
+  onIrPara,
+  api,
+  onAtualizar,
+  onRepassar,
+  tarefas = [],
+  perfis = [],
+  cfg,
+  onAtualizarTarefa,
+  onAbrirVeiculo,
+}) {
+  const { modelos } = useModelosMensagem(api);
   // Esconde os valores em reais do painel — útil quando a tela está à vista de
   // clientes na loja. A escolha fica salva no navegador de quem usa.
   const [valoresOcultos, setValoresOcultos] = useState(
@@ -98,7 +150,7 @@ export default function Dashboard({ fichas, veiculos = [], carregando, onAbrirFi
       };
     });
     vendas.forEach((ficha) => {
-      const d = new Date(ficha.atualizado_em || ficha.criado_em);
+      const d = new Date(ficha.vendido_em || ficha.atualizado_em || ficha.criado_em);
       const mes = meses.find((m) => m.chave === `${d.getFullYear()}-${d.getMonth()}`);
       if (mes) mes.valor += 1;
     });
@@ -129,6 +181,17 @@ export default function Dashboard({ fichas, veiculos = [], carregando, onAbrirFi
   }));
   const maxQtd = Math.max(1, ...porStatus.map((s) => s.qtd));
 
+  const minhaAgenda = tarefasPendentesHoje(tarefasDe(tarefas, api?.usuario));
+  const leadsSla = fichas
+    .map((f) => ({ ficha: f, sla: slaInfo(f, cfg) }))
+    .filter((x) => x.sla)
+    .sort((a, b) => a.sla.restanteMs - b.sla.restanteMs);
+  const estourados = leadsSla.filter((x) => x.sla.estourado).length;
+  const parados = veiculos
+    .map((v) => ({ veiculo: v, dias: diasNoEstoque(v), sugestao: sugestaoPreco(v, cfg) }))
+    .filter((x) => x.sugestao)
+    .sort((a, b) => b.dias - a.dias);
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeading
@@ -146,6 +209,88 @@ export default function Dashboard({ fichas, veiculos = [], carregando, onAbrirFi
           {valoresOcultos ? 'Valores ocultos' : 'Ocultar valores'}
         </Button>
       </PageHeading>
+
+      {!carregando && api && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CalendarClock className="size-4 text-brand-strong dark:text-brand" /> Sua agenda de hoje
+              </CardTitle>
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onIrPara('agenda')}>
+                Ver agenda <ArrowRight className="size-3.5" />
+              </Button>
+            </CardHeader>
+            <CardContent className="px-0 pb-2">
+              {minhaAgenda.length === 0 ? (
+                <p className="mx-6 mb-4 rounded-xl border border-dashed border-border py-7 text-center text-sm text-muted-foreground">
+                  Nada atrasado nem para hoje. As automações avisam aqui quando surgir algo.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {minhaAgenda.slice(0, 6).map((t) => (
+                    <TarefaLinha
+                      key={t.id}
+                      tarefa={t}
+                      perfis={perfis}
+                      modelos={modelos}
+                      api={api}
+                      onAtualizarTarefa={onAtualizarTarefa}
+                      onAtualizarFicha={onAtualizar}
+                      onAbrirFicha={onAbrirFicha}
+                      onAbrirVeiculo={onAbrirVeiculo}
+                      mostrarResponsavel={false}
+                    />
+                  ))}
+                  {minhaAgenda.length > 6 && (
+                    <li className="px-5 py-2.5 text-[0.8rem] text-muted-foreground">
+                      + {minhaAgenda.length - 6} na agenda
+                    </li>
+                  )}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className={cn(estourados > 0 && 'border-red-500/35')}>
+            <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Timer className={cn('size-4', estourados ? 'text-red-500' : 'text-amber-500')} /> Prazo de resposta
+              </CardTitle>
+              <span className="text-[0.78rem] text-muted-foreground">
+                SLA de {cfg?.sla_horas ?? 2}h{cfg?.repasse_automatico ? ' · repasse automático ligado' : ''}
+              </span>
+            </CardHeader>
+            <CardContent className="px-0 pb-2">
+              {leadsSla.length === 0 ? (
+                <p className="mx-6 mb-4 rounded-xl border border-dashed border-border py-7 text-center text-sm text-muted-foreground">
+                  Todo lead novo já recebeu o primeiro contato.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {leadsSla.slice(0, 6).map(({ ficha }) => (
+                    <li key={ficha.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+                      <button
+                        type="button"
+                        onClick={() => onAbrirFicha(ficha.id)}
+                        className="min-w-[9rem] flex-1 text-left outline-none focus-visible:underline"
+                      >
+                        <strong className="block truncate text-[0.9rem] font-semibold">{nomeDa(ficha)}</strong>
+                        <small className="text-[0.78rem] text-muted-foreground">
+                          {nomeVendedor(ficha.responsavel, perfis) || 'Sem responsável'}
+                          {ficha.repasses ? ` · repassado ${ficha.repasses}x` : ''}
+                        </small>
+                      </button>
+                      <SlaPill ficha={ficha} cfg={cfg} />
+                      {onRepassar && <BotaoRepassar ficha={ficha} onRepassar={onRepassar} />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {!carregando && api && (
         <FilaContato fichas={fichas} api={api} onAtualizar={onAtualizar} onAbrirFicha={onAbrirFicha} />
@@ -233,6 +378,43 @@ export default function Dashboard({ fichas, veiculos = [], carregando, onAbrirFi
           </CardContent>
         </Card>
       </div>
+
+      {parados.length > 0 && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-baseline justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CarFront className="size-4 text-amber-500" /> Estoque parado
+            </CardTitle>
+            <span className="text-[0.78rem] text-muted-foreground">
+              Disponíveis há {cfg?.estoque_parado_dias?.[0] ?? 45} dias ou mais, com preço sugerido
+            </span>
+          </CardHeader>
+          <CardContent className="px-0 pb-2">
+            <ul className="divide-y divide-border">
+              {parados.map(({ veiculo, dias, sugestao }) => (
+                <li key={veiculo.id}>
+                  <button
+                    type="button"
+                    onClick={() => onAbrirVeiculo?.(veiculo.id)}
+                    className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-left transition-colors hover:bg-secondary/60"
+                  >
+                    <span className="min-w-[12rem] flex-1">
+                      <strong className="block text-[0.9rem] font-semibold">{veiculo.nome}</strong>
+                      <small className="text-[0.78rem] text-muted-foreground">
+                        {dias} dias no pátio · {sugestao.motivo}
+                      </small>
+                    </span>
+                    <span className="text-right text-[0.84rem] tabular-nums">
+                      <span className="block text-muted-foreground line-through">{moeda(veiculo.preco_centavos)}</span>
+                      <strong className="font-display text-base">{moeda(sugestao.sugerido)}</strong>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Card>

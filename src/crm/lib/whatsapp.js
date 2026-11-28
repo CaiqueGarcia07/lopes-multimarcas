@@ -55,7 +55,37 @@ export const MODELOS_PADRAO = [
     id: 'pos_venda',
     titulo: 'Pós-venda',
     texto:
-      '{saudacao}, {primeiro_nome}! Passando para saber como está sendo a experiência com o {carro}. Se precisar de qualquer coisa, estamos aqui. E se puder indicar a Lopes para um amigo, a gente agradece.',
+      '{saudacao}, {primeiro_nome}! Passando para saber como está sendo a experiência com o {carro}. Se precisar de qualquer coisa, estamos aqui. E se puder indicar a Lopes Multimarcas para um amigo, a gente agradece.',
+  },
+  {
+    id: 'contato_site',
+    titulo: 'Resposta ao contato do site',
+    texto:
+      '{saudacao}, {primeiro_nome}! Aqui é da Lopes Multimarcas. Recebemos sua mensagem pelo site sobre o {carro} e já estou com as informações aqui. Como posso te ajudar?',
+  },
+  {
+    id: 'pos_venda_7',
+    titulo: 'Pós-venda (7 dias)',
+    texto:
+      '{saudacao}, {primeiro_nome}! Faz uma semana que você levou o {carro}. Está tudo certo com ele? Qualquer dúvida, pode chamar aqui.',
+  },
+  {
+    id: 'pos_venda_30',
+    titulo: 'Pós-venda (30 dias)',
+    texto:
+      '{saudacao}, {primeiro_nome}! Já faz um mês com o {carro}. Como está sendo? Se você conhece alguém procurando carro, a Lopes Multimarcas vai atender com o mesmo cuidado.',
+  },
+  {
+    id: 'pos_venda_180',
+    titulo: 'Pós-venda (6 meses)',
+    texto:
+      '{saudacao}, {primeiro_nome}! Seis meses com o {carro}: é uma boa hora para conferir óleo, filtros e pneus. Se quiser uma indicação de oficina ou pensar numa troca, é só falar.',
+  },
+  {
+    id: 'aniversario',
+    titulo: 'Aniversário',
+    texto:
+      '{saudacao}, {primeiro_nome}! Hoje é seu aniversário e a equipe da Lopes Multimarcas deseja um dia muito especial para você. Parabéns!',
   },
 ];
 
@@ -156,7 +186,7 @@ export const sugerirModelo = (ficha) => {
   if (ficha.status === 'aprovado') return 'financiamento_aprovado';
   // Ficha nova nunca foi atendida, por mais tempo que tenha ficado parada:
   // o texto de resgate afirma uma conversa que não houve.
-  if (ficha.status === 'novo') return 'primeiro_contato';
+  if (ficha.status === 'novo') return ficha.origem === 'site-contato' ? 'contato_site' : 'primeiro_contato';
   if (!FINAIS.includes(ficha.status) && esperaInfo(ficha).dias >= 3) return 'resgate';
   if (ficha.status === 'em_analise') return 'em_analise';
   return 'visita';

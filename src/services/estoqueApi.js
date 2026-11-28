@@ -3,7 +3,8 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 const demoMode = import.meta.env.VITE_DEMO_MODE !== 'false';
 
 // Só as colunas da vitrine: preço de custo, gastos e observações internas
-// nem sequer são expostos pela política do banco (schema-crm-v3.sql).
+// nem sequer são expostos pela política do banco (schema-crm-v3.sql e -v7.sql).
+// Carros com "Publicado" desligado no CRM ficam de fora pela própria política.
 const COLUNAS = 'id,nome,preco_centavos,cor,carroceria,ano_modelo,ano_fabricacao';
 
 // Estoque de exemplo para conhecer a tela sem o Supabase configurado.
@@ -27,7 +28,7 @@ export async function listarVitrine() {
 
   try {
     const response = await fetch(
-      `${supabaseUrl}/rest/v1/veiculos?status=eq.disponivel&select=${COLUNAS}&order=nome.asc`,
+      `${supabaseUrl}/rest/v1/veiculos?status=eq.disponivel&select=${COLUNAS}&order=destaque.desc,nome.asc`,
       { headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` } },
     );
     if (!response.ok) return semVitrine();

@@ -1,130 +1,196 @@
-// Dados fictícios para o modo demonstração: permitem conhecer o CRM
-// antes de rodar a migração no Supabase. Nenhum dado real.
+// Dados fictícios para o modo demonstração: permitem conhecer o CRM sem
+// banco. Os carros são os do estoque da Lopes Multimarcas; clientes, equipe
+// e negociações são todos fictícios.
 
-const diasAtras = (dias, hora = 10) => {
+const diasAtras = (dias, hora = 10, minuto = 15) => {
   const d = new Date();
   d.setDate(d.getDate() - dias);
-  d.setHours(hora, 15, 0, 0);
+  d.setHours(hora, minuto, 0, 0);
   return d.toISOString();
 };
 
-// Ficha técnica fictícia, distribuída entre os veículos do estoque de exemplo.
-const fichaTecnicaDemo = [
-  { carroceria: 'Hatch', combustivel: 'Flex', cambio: 'Manual' },
-  { carroceria: 'Sedan', combustivel: 'Flex', cambio: 'Automático' },
-  { carroceria: 'SUV', combustivel: 'Flex', cambio: 'Automático' },
-  { carroceria: 'Hatch', combustivel: 'Flex', cambio: 'Automatizado' },
+const horasAtras = (horas) => new Date(Date.now() - horas * 3_600_000).toISOString();
+
+const daquiA = (dias, hora = 10) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  d.setHours(hora, 0, 0, 0);
+  return d.toISOString();
+};
+
+const dataDias = (dias) => diasAtras(dias).slice(0, 10);
+
+export const demoPerfis = [
+  { email: 'gerencia@lopesmultimarcas.demo', nome: 'Gerência', papel: 'admin', recebe_leads: false },
+  { email: 'rafael@lopesmultimarcas.demo', nome: 'Rafael', papel: 'equipe', recebe_leads: true },
+  { email: 'juliana@lopesmultimarcas.demo', nome: 'Juliana', papel: 'equipe', recebe_leads: true },
 ];
+
+const [, RAFAEL, JULIANA] = demoPerfis.map((p) => p.email);
 
 const gasto = (id, tipo, descricao, reais, diasAtrasDe) => ({
   id,
   tipo,
   descricao,
   valor_centavos: reais * 100,
-  data: diasAtras(diasAtrasDe).slice(0, 10),
+  data: dataDias(diasAtrasDe),
 });
 
-// Gastos de exemplo em alguns veículos, para as métricas terem o que mostrar.
-const gastosDemo = {
-  0: [gasto('g-1', 'Revisão', 'Revisão completa de entrega', 780, 30), gasto('g-2', 'Pneus', 'Jogo de 4 pneus', 2400, 25)],
-  2: [gasto('g-3', 'Mecânica', 'Troca de embreagem', 1850, 20)],
-  3: [
-    gasto('g-4', 'Estética / Funilaria', 'Polimento e retoque de para-choque', 950, 18),
-    gasto('g-5', 'Peças', 'Kit de correia dentada', 640, 15),
-  ],
-  6: [gasto('g-6', 'Elétrica', 'Bateria e alternador', 1290, 12)],
-  8: [gasto('g-7', 'Mecânica', 'Suspensão dianteira', 1600, 10), gasto('g-8', 'Documentação', 'Transferência e licenciamento', 430, 8)],
-  9: [gasto('g-9', 'Estética / Funilaria', 'Higienização interna', 380, 6)],
-  12: [gasto('g-10', 'Revisão', 'Troca de óleo e filtros', 520, 5)],
-};
-
-export const demoVeiculos = [
-  { nome: 'FIAT / ARGO DRIVE 1.0 6V FLEX', placa: 'TCM8D92', km: 57653, preco_centavos: 7390000, cor: 'Branco', ano_modelo: '2025' },
-  { nome: 'FIAT / ARGO DRIVE 1.0 6V FLEX', placa: 'TCL2A96', km: 57301, preco_centavos: 7390000, cor: 'Cinza', ano_modelo: '2024/2025' },
-  { nome: 'FIAT / CRONOS DRIVE 1.0 6V FLEX', placa: 'SYF8J37', km: 113873, preco_centavos: 7790000, cor: 'Prata', ano_modelo: '2024' },
-  { nome: 'FORD / FIESTA 1.6 8V FLEX/CLASS 1.6 8V FLEX 5P', placa: 'EUL3G15', km: 221894, preco_centavos: 3190000, cor: 'Preto', ano_modelo: '2010/2011' },
-  { nome: 'FORD / FIESTA 1.6 16V FLEX MEC. 5P', placa: 'FSD0J26', km: 204416, preco_centavos: 3890000, cor: 'Preto', ano_modelo: '2014' },
-  { nome: 'GM - CHEVROLET / CELTA SPIRIT/ LT 1.0 MPFI 8V FLEXP. 5P', placa: 'FWT7804', km: null, preco_centavos: 3790000, cor: 'Branco', ano_modelo: '2015' },
-  { nome: 'GM - CHEVROLET / CORSA HAT. PREMIUM 1.4 8V ECONOFLEX 5P', placa: 'EFP3689', km: 228733, preco_centavos: 3090000, cor: 'Cinza', ano_modelo: '2008/2009' },
-  { nome: 'GM - CHEVROLET / PRISMA SED. LT 1.4 8V FLEXPOWER 4P', placa: 'PXW6452', km: 139264, preco_centavos: 5390000, cor: 'Branco', ano_modelo: '2016' },
-  { nome: 'HONDA / CITY SEDAN EXL 1.5 FLEX 16V 4P AUT.', placa: 'EST4263', km: 75581, preco_centavos: 8690000, cor: 'Prata', ano_modelo: '2018/2019' },
-  { nome: 'HONDA / HR-V EX 1.8 FLEXONE 16V 5P AUT.', placa: 'DFJ1D78', km: 83256, preco_centavos: 10790000, cor: 'Branco', ano_modelo: '2020' },
-  { nome: 'HYUNDAI / HB20 SENSE 1.0 FLEX 12V MEC.', placa: 'RVZ5F40', km: 57260, preco_centavos: 6590000, cor: 'Branco', ano_modelo: '2023' },
-  { nome: 'HYUNDAI / HB20 SENSE PLUS 1.0 FLEX 12V MEC.', placa: 'SYH6D72', km: 58455, preco_centavos: 6890000, cor: 'Prata', ano_modelo: '2023/2024' },
-  { nome: 'HYUNDAI / HB20S VISION 1.0 FLEX 12V MEC.', placa: 'QXX3B65', km: 74519, preco_centavos: 6290000, cor: 'Preto', ano_modelo: '2020' },
-  { nome: 'HYUNDAI / I30 2.0 16V 145CV 5P AUT.', placa: 'ETO9G00', km: 173524, preco_centavos: 4990000, cor: 'Preto', ano_modelo: '2010/2011' },
-  { nome: 'HYUNDAI / IX35 2.0 16V 2WD FLEX MEC.', placa: 'FHB6153', km: 118814, preco_centavos: 6690000, cor: 'Preto', ano_modelo: '2012/2013' },
-  { nome: 'RENAULT / SANDERO STEPWAY HI-POWER 1.6 8V 5P', placa: 'FJK5J64', km: 132859, preco_centavos: 4190000, cor: 'Branco', ano_modelo: '2013' },
-].map((v, i) => ({
-  id: `veh-${i + 1}`,
-  status: 'disponivel',
-  observacoes: null,
-  criado_em: diasAtras(40),
-  atualizado_em: diasAtras(40),
-  ...fichaTecnicaDemo[i % fichaTecnicaDemo.length],
-  ano_fabricacao: String(Number(String(v.ano_modelo).slice(0, 4)) - 1),
-  gastos: gastosDemo[i] || [],
-  ...v,
-}));
-
-const clientes = [
-  ['Ana Paula Ribeiro', '1988-03-12', 'Centro, Barueri', 'Instagram', 'veh-11', 'novo', 0, null, null, null],
-  ['Bruno César Almeida', '1995-11-02', 'Jardim Silveira, Barueri', 'Indicação de amigo', 'veh-3', 'novo', 1, null, null, null],
-  ['Carla Fernandes', '1979-07-25', 'Alphaville, Barueri', 'Passou na loja', 'veh-10', 'em_analise', 2, 900000, null, null],
-  ['Diego Souza Lima', '1990-01-30', 'Vila Porto, Barueri', 'OLX', 'veh-5', 'em_analise', 6, 400000, null, null],
-  ['Elaine Cristina Rocha', '1984-09-17', 'Centro, Carapicuíba', 'Webmotors', 'veh-8', 'contatado', 3, 800000, null, null],
-  ['Fábio Henrique Torres', '1998-05-08', 'Jardim Belval, Barueri', 'Instagram', 'veh-13', 'contatado', 7, 500000, null, null],
-  ['Gisele Martins', '1992-12-21', 'Km 18, Osasco', 'Indicação de amigo', 'veh-1', 'aprovado', 4, 1500000, 'Santander', 7390000],
-  ['Henrique Barbosa', '1975-06-03', 'Centro, Jandira', 'Passou na loja', 'veh-15', 'aprovado', 9, 1000000, 'BV Financeira', 6690000],
-  ['Isabela Nunes Costa', '2000-02-14', 'Alphaville, Barueri', 'Instagram', 'veh-9', 'aprovado', 1, 2000000, 'Itaú', 8690000],
-  ['João Pedro Cardoso', '1986-08-29', 'Jardim Silveira, Barueri', 'Indicação de amigo', 'veh-12', 'convertido', 12, 1200000, 'Bradesco', 6890000],
-  ['Karina Lopes Dias', '1993-04-05', 'Centro, Itapevi', 'OLX', 'veh-16', 'convertido', 18, 600000, 'Pan', 4190000],
-  ['Luciano Ferreira', '1969-10-11', 'Vila Porto, Barueri', 'Passou na loja', 'veh-4', 'convertido', 25, 500000, 'C6 Bank', 3290000],
-  ['Marcos Vinícius Silva', '1997-01-19', 'Jardim Belval, Barueri', 'Webmotors', 'veh-7', 'reprovado', 8, 200000, null, null],
-  ['Natália Gomes Prado', '1982-05-27', 'Bela Vista, Osasco', 'Instagram', 'veh-2', 'novo', 0, null, null, null],
+// [nome FIPE, placa, preço R$, cor, fab, modelo, carroceria, combustível, câmbio, dias no estoque, gastos]
+const ESTOQUE = [
+  ['FIAT / ARGO DRIVE 1.0 6V FLEX', 'TCM8D92', 73900, 'Branco', '2024', '2025', 'Hatch', 'Flex', 'Manual', 12,
+    [gasto('g-1', 'Revisão', 'Revisão completa de entrega', 780, 10), gasto('g-2', 'Pneus', 'Jogo de 4 pneus', 2400, 9)]],
+  ['FIAT / ARGO DRIVE 1.0 6V FLEX', 'TCL2A96', 73900, 'Cinza', '2024', '2025', 'Hatch', 'Flex', 'Manual', 63,
+    [gasto('g-3', 'Mecânica', 'Troca de embreagem', 1850, 55)]],
+  ['FIAT / CRONOS DRIVE 1.0 6V FLEX', 'SYF8J37', 77900, 'Prata', '2024', '2024', 'Sedan', 'Flex', 'Manual', 20, []],
+  ['FORD / FIESTA 1.6 8V FLEX/CLASS 1.6 8V FLEX 5P', 'EUL3G15', 31900, 'Preto', '2010', '2011', 'Hatch', 'Flex', 'Manual', 33,
+    [gasto('g-4', 'Peças', 'Kit de correia dentada', 640, 30)]],
+  ['FORD / FIESTA 1.6 16V FLEX MEC. 5P', 'FSD0J26', 38900, 'Preto', '2014', '2014', 'Hatch', 'Flex', 'Manual', 8, []],
+  ['GM - CHEVROLET / CELTA SPIRIT/ LT 1.0 MPFI 8V FLEXP. 5P', 'FWT7804', 37900, 'Branco', '2015', '2015', 'Hatch', 'Flex', 'Manual', 96,
+    [gasto('g-5', 'Estética / Funilaria', 'Polimento e retoque de para-choque', 950, 90), gasto('g-6', 'Elétrica', 'Bateria e alternador', 1290, 70)]],
+  ['GM - CHEVROLET / CORSA HAT. PREMIUM 1.4 8V ECONOFLEX 5P', 'EFP3689', 30900, 'Cinza', '2008', '2009', 'Hatch', 'Flex', 'Manual', 47, []],
+  ['GM - CHEVROLET / PRISMA SED. LT 1.4 8V FLEXPOWER 4P', 'PXW6452', 53900, 'Branco', '2016', '2016', 'Sedan', 'Flex', 'Manual', 28,
+    [gasto('g-7', 'Mecânica', 'Suspensão dianteira', 1600, 20), gasto('g-8', 'Documentação', 'Transferência e licenciamento', 430, 18)]],
+  ['HONDA / CITY SEDAN EXL 1.5 FLEX 16V 4P AUT.', 'EST4263', 86900, 'Prata', '2018', '2019', 'Sedan', 'Flex', 'Automático', 40, []],
+  ['HONDA / HR-V EX 1.8 FLEXONE 16V 5P AUT.', 'DFJ1D78', 107900, 'Branco', '2019', '2020', 'SUV', 'Flex', 'Automático', 15,
+    [gasto('g-9', 'Lavagem / Detalhe', 'Higienização interna', 380, 12)]],
+  ['HYUNDAI / HB20 SENSE 1.0 FLEX 12V MEC.', 'RVZ5F40', 65900, 'Branco', '2022', '2023', 'Hatch', 'Flex', 'Manual', 52, []],
+  ['HYUNDAI / HB20 SENSE PLUS 1.0 FLEX 12V MEC.', 'SYH6D72', 68900, 'Prata', '2023', '2024', 'Hatch', 'Flex', 'Manual', 25,
+    [gasto('g-10', 'Revisão', 'Troca de óleo e filtros', 520, 22)]],
+  ['HYUNDAI / HB20S VISION 1.0 FLEX 12V MEC.', 'QXX3B65', 62900, 'Preto', '2019', '2020', 'Sedan', 'Flex', 'Manual', 35, []],
+  ['HYUNDAI / I30 2.0 16V 145CV 5P AUT.', 'ETO9G00', 49900, 'Preto', '2010', '2011', 'Hatch', 'Gasolina', 'Automático', 18, []],
+  ['HYUNDAI / IX35 2.0 16V 2WD FLEX MEC.', 'FHB6153', 66900, 'Preto', '2012', '2013', 'SUV', 'Flex', 'Manual', 30, []],
+  ['RENAULT / SANDERO STEPWAY HI-POWER 1.6 8V 5P', 'FJK5J64', 41900, 'Branco', '2013', '2013', 'Hatch', 'Flex', 'Manual', 5, []],
 ];
 
-export const demoFichas = clientes.map(([nome, nascimento, regiao, indicacao, veiculoId, status, dias, entrada, banco, venda], i) => {
-  const cpfBase = String(10000000000 + i * 987654321).slice(0, 11);
-  return {
-    id: `demo-${i + 1}`,
-    protocolo: `LM-DEMO-${String(i + 1).padStart(4, '0')}`,
-    status,
+export const demoVeiculos = ESTOQUE.map(
+  ([nome, placa, reais, cor, fab, modelo, carroceria, combustivel, cambio, dias, gastos], i) => ({
+    id: `veh-${i + 1}`,
     nome,
-    cpf: cpfBase,
-    celular: `119${String(80000000 + i * 111111).slice(0, 8)}`,
-    email: `${nome.split(' ')[0].toLowerCase()}@exemplo.com`,
-    renda_mensal_centavos: 250000 + i * 45000,
-    dados: {
-      cliente: { nome, dataNascimento: nascimento, estadoCivil: i % 2 ? 'Casado(a)' : 'Solteiro(a)', possuiCnh: true },
-      residencia: { bairro: regiao.split(',')[0], logradouro: 'Rua Exemplo', numero: String(100 + i), celular: '11980000000' },
-      trabalho: { empresa: 'Empresa Exemplo Ltda', cargo: 'Analista', rendaMensalCentavos: 250000 + i * 45000 },
-      referencias: [],
-    },
-    veiculo_id: veiculoId,
-    valor_venda_centavos: venda,
-    valor_entrada_centavos: entrada,
-    instituicao_financeira: banco,
-    indicacao,
-    regiao,
-    consentimento_autorizado: true,
-    consentimento_texto_versao: '2.0',
-    origem: 'site-lopes-multimarcas',
+    placa,
+    km: null,
+    preco_centavos: reais * 100,
+    cor,
+    ano_fabricacao: fab,
+    ano_modelo: modelo,
+    carroceria,
+    combustivel,
+    cambio,
+    status: 'disponivel',
     observacoes: null,
-    responsavel: i % 3 === 0 ? 'Caique' : i % 3 === 1 ? 'Everaldo' : null,
-    criado_em: diasAtras(dias + 1),
-    atualizado_em: diasAtras(dias, 14),
-  };
-});
+    gastos,
+    fotos: [],
+    entrou_em: dataDias(dias),
+    publicado: true,
+    destaque: i === 0 || i === 7,
+    opcionais: [],
+    criado_em: diasAtras(dias),
+    atualizado_em: diasAtras(dias),
+  }),
+);
+
+// Um carro vendido e um reservado, para o funil e os gráficos terem história.
+demoVeiculos[9].status = 'vendido';
+demoVeiculos[12].status = 'reservado';
+
+// [nome, nascimento, região, indicação, veículo, situação, dias, entrada, banco, venda, origem, responsável, horas desde a atribuição]
+const clientes = [
+  ['Ana Paula Ribeiro', '1988-03-12', 'Centro', 'Instagram', 'veh-1', 'novo', 0, null, null, null, 'site-lopes-multimarcas', RAFAEL, 3.2],
+  ['Bruno César Almeida', '1995-11-02', 'Jardim Silveira', 'Site', 'veh-8', 'novo', 0, null, null, null, 'site-contato', JULIANA, 0.6],
+  ['Camila Rocha', '1999-06-18', 'Vila Porto', 'Meta Ads', 'veh-3', 'novo', 0, null, null, null, 'meta-ads', RAFAEL, 1.1],
+  ['Carla Fernandes', '1979-07-25', 'Alphaville', 'Passou na loja', 'veh-3', 'em_analise', 2, 900000, null, null, 'site-lopes-multimarcas', JULIANA],
+  ['Diego Souza Lima', '1990-01-30', 'Vila Porto', 'OLX', 'veh-7', 'em_analise', 6, 400000, null, null, 'site-lopes-multimarcas', RAFAEL],
+  ['Fábio Henrique Torres', '1998-05-08', 'Jardim Belval', 'Instagram', 'veh-2', 'contatado', 7, 500000, null, null, 'site-contato', JULIANA],
+  ['Gabriela Martins', '1992-09-14', 'Centro', 'Indicação de amigo', 'veh-11', 'contatado', 1, 600000, null, null, 'meta-ads', RAFAEL],
+  ['Isabela Nunes Costa', '2000-02-14', 'Jardim Silveira', 'Instagram', 'veh-8', 'aprovado', 1, 1500000, 'Santander', 5390000, 'site-lopes-multimarcas', JULIANA],
+  ['João Pedro Cardoso', '1986-08-29', 'Alphaville', 'Indicação de amigo', 'veh-10', 'convertido', 12, 300000, 'Bradesco', 10790000, 'site-lopes-multimarcas', RAFAEL],
+  ['Luciano Ferreira', '1969-10-11', 'Vila Porto', 'Passou na loja', 'veh-13', 'aprovado', 3, 300000, 'Pan', 6290000, 'site-contato', JULIANA],
+  ['Marcos Vinícius Silva', '1997-01-19', 'Jardim Belval', 'Webmotors', 'veh-6', 'reprovado', 8, 200000, null, null, 'site-lopes-multimarcas', RAFAEL],
+  ['Natália Gomes Prado', '1982-05-27', 'Centro', 'Instagram', 'veh-2', 'arquivado', 20, null, null, null, 'meta-ads', JULIANA],
+];
+
+export const demoFichas = clientes.map(
+  ([nome, nascimento, regiao, indicacao, veiculoId, status, dias, entrada, banco, venda, origem, responsavel, horasAtribuido], i) => {
+    const cpfBase = origem === 'site-lopes-multimarcas' ? String(10000000000 + i * 987654321).slice(0, 11) : null;
+    const criado = horasAtribuido != null ? horasAtras(horasAtribuido) : diasAtras(dias + 1);
+    const veiculo = demoVeiculos.find((v) => v.id === veiculoId);
+    return {
+      id: `demo-${i + 1}`,
+      protocolo: `LM-DEMO-${String(i + 1).padStart(4, '0')}`,
+      status,
+      nome,
+      cpf: cpfBase,
+      celular: `119${String(80000000 + i * 111111).slice(0, 8)}`,
+      email: origem === 'site-contato' ? null : `${nome.split(' ')[0].toLowerCase()}@exemplo.com`,
+      renda_mensal_centavos: origem === 'site-lopes-multimarcas' ? 220000 + i * 35000 : null,
+      dados:
+        origem === 'site-contato'
+          ? {
+              cliente: { nome },
+              mensagemSite: `Olá! Vi o ${veiculo?.nome.split('/ ')[1] || 'carro'} no site. Ainda está disponível? Aceita troca?`,
+              veiculoInteresse: veiculo ? { id: veiculo.id, nome: veiculo.nome, precoCentavos: veiculo.preco_centavos } : null,
+            }
+          : {
+              cliente: { nome, dataNascimento: nascimento, estadoCivil: i % 2 ? 'Casado(a)' : 'Solteiro(a)', possuiCnh: true },
+              residencia: { bairro: regiao, logradouro: 'Rua Exemplo', numero: String(100 + i), celular: '11980000000' },
+              trabalho: { empresa: 'Empresa Exemplo Ltda', cargo: 'Auxiliar', rendaMensalCentavos: 220000 + i * 35000 },
+              referencias: [],
+            },
+      veiculo_id: veiculoId,
+      valor_venda_centavos: venda,
+      valor_entrada_centavos: entrada,
+      instituicao_financeira: banco,
+      indicacao,
+      regiao,
+      consentimento_autorizado: origem === 'site-lopes-multimarcas',
+      consentimento_texto_versao: origem === 'site-lopes-multimarcas' ? '2.0' : origem === 'meta-ads' ? 'meta-lead-ads' : 'contato-site-1.0',
+      origem,
+      observacoes: null,
+      responsavel,
+      atribuido_em: criado,
+      primeiro_contato_em: status === 'novo' ? null : diasAtras(dias, 11),
+      repasses: 0,
+      vendido_em: status === 'convertido' ? diasAtras(dias, 15) : null,
+      criado_em: criado,
+      atualizado_em: horasAtribuido != null ? criado : diasAtras(dias, 14),
+    };
+  },
+);
 
 export const demoFollowups = [
-  { id: 'fu-1', proposta_id: 'demo-3', autor: 'demo@lopes', nota: 'Cliente pediu simulação com entrada maior.', status_anterior: 'novo', status_novo: 'em_analise', criado_em: diasAtras(2, 11) },
-  { id: 'fu-2', proposta_id: 'demo-7', autor: 'demo@lopes', nota: 'Ficha aprovada pelo Santander. Combinar retirada.', status_anterior: 'em_analise', status_novo: 'aprovado', criado_em: diasAtras(3, 16) },
-  { id: 'fu-3', proposta_id: 'demo-10', autor: 'demo@lopes', nota: 'Venda concluída, documentação entregue.', status_anterior: 'aprovado', status_novo: 'convertido', criado_em: diasAtras(11, 17) },
+  { id: 'fu-1', proposta_id: 'demo-4', autor: JULIANA, nota: 'Cliente pediu simulação com entrada maior.', status_anterior: 'novo', status_novo: 'em_analise', criado_em: diasAtras(2, 11) },
+  { id: 'fu-2', proposta_id: 'demo-8', autor: JULIANA, nota: 'Ficha aprovada pelo Santander. Combinar retirada.', status_anterior: 'em_analise', status_novo: 'aprovado', criado_em: diasAtras(1, 16) },
+  { id: 'fu-3', proposta_id: 'demo-9', autor: RAFAEL, nota: 'Venda concluída, documentação entregue.', status_anterior: 'aprovado', status_novo: 'convertido', criado_em: diasAtras(12, 17) },
+  { id: 'fu-4', proposta_id: 'demo-6', autor: 'site', nota: 'Nova mensagem pelo site: consigo pagar a entrada em duas vezes?', criado_em: diasAtras(1, 20) },
 ];
 
-// Mercado de usados (Fenauto). Mesmo conteúdo da carga inicial em
-// supabase/schema-crm-v6.sql, para o modo demonstração.
+const tarefa = (id, campos) => ({
+  id,
+  situacao: 'aberta',
+  criado_por: 'automação',
+  criado_em: diasAtras(1),
+  ...campos,
+});
+
+// Uma tarefa de cada automação, para a agenda mostrar o sistema inteiro.
+export const demoTarefas = [
+  tarefa('t-1', { chave_auto: 'primeiro:demo-1', tipo: 'primeiro_contato', titulo: 'Primeiro contato com Ana', vence_em: horasAtras(1.2), proposta_id: 'demo-1', responsavel: RAFAEL, modelo_whatsapp: 'primeiro_contato' }),
+  tarefa('t-2', { chave_auto: 'primeiro:demo-2', tipo: 'primeiro_contato', titulo: 'Primeiro contato com Bruno', vence_em: new Date(Date.now() + 1.4 * 3_600_000).toISOString(), proposta_id: 'demo-2', responsavel: JULIANA, modelo_whatsapp: 'contato_site' }),
+  tarefa('t-3', { chave_auto: 'primeiro:demo-3', tipo: 'primeiro_contato', titulo: 'Primeiro contato com Camila', vence_em: new Date(Date.now() + 0.9 * 3_600_000).toISOString(), proposta_id: 'demo-3', responsavel: RAFAEL, modelo_whatsapp: 'primeiro_contato' }),
+  tarefa('t-4', { tipo: 'documentos', titulo: 'Cobrar comprovante de renda', vence_em: diasAtras(1, 15), proposta_id: 'demo-5', responsavel: RAFAEL, modelo_whatsapp: 'documentos', criado_por: RAFAEL }),
+  tarefa('t-5', { tipo: 'visita', titulo: 'Test drive do HB20', vence_em: daquiA(0, 17), proposta_id: 'demo-7', responsavel: RAFAEL, modelo_whatsapp: 'visita', criado_por: RAFAEL }),
+  tarefa('t-6', { tipo: 'contato', titulo: 'Combinar retirada do City', vence_em: daquiA(1, 10), proposta_id: 'demo-8', responsavel: JULIANA, modelo_whatsapp: 'financiamento_aprovado', criado_por: JULIANA }),
+  tarefa('t-7', { chave_auto: 'retorno-site:demo-6', tipo: 'contato', titulo: 'Responder nova mensagem do site — Fábio', vence_em: diasAtras(0, 8), proposta_id: 'demo-6', responsavel: JULIANA, modelo_whatsapp: 'contato_site' }),
+  tarefa('t-8', { chave_auto: 'posvenda7:demo-9', tipo: 'pos_venda', titulo: 'Pós-venda de 7 dias — João', vence_em: diasAtras(5, 10), proposta_id: 'demo-9', responsavel: RAFAEL, modelo_whatsapp: 'pos_venda_7', situacao: 'concluida', concluida_em: diasAtras(5, 11), concluida_por: RAFAEL }),
+  tarefa('t-9', { chave_auto: 'posvenda30:demo-9', tipo: 'pos_venda', titulo: 'Pós-venda de 30 dias — João', vence_em: daquiA(18), proposta_id: 'demo-9', responsavel: RAFAEL, modelo_whatsapp: 'pos_venda_30' }),
+  tarefa('t-10', { chave_auto: 'posvenda180:demo-9', tipo: 'pos_venda', titulo: 'Pós-venda de 180 dias — João', vence_em: daquiA(168), proposta_id: 'demo-9', responsavel: RAFAEL, modelo_whatsapp: 'pos_venda_180' }),
+  tarefa('t-11', { chave_auto: 'parado:veh-6:90', tipo: 'estoque', titulo: 'Carro parado há 90+ dias: revisar preço', vence_em: diasAtras(6, 9), veiculo_id: 'veh-6', detalhe: demoVeiculos[5].nome }),
+  tarefa('t-12', { chave_auto: 'parado:veh-2:60', tipo: 'estoque', titulo: 'Carro parado há 60+ dias: revisar preço', vence_em: diasAtras(3, 9), veiculo_id: 'veh-2', detalhe: demoVeiculos[1].nome }),
+  tarefa('t-13', { chave_auto: 'parado:veh-11:45', tipo: 'estoque', titulo: 'Carro parado há 45+ dias: revisar preço', vence_em: diasAtras(7, 9), veiculo_id: 'veh-11', detalhe: demoVeiculos[10].nome }),
+  tarefa('t-14', { chave_auto: 'parado:veh-7:45', tipo: 'estoque', titulo: 'Carro parado há 45+ dias: revisar preço', vence_em: diasAtras(2, 9), veiculo_id: 'veh-7', detalhe: demoVeiculos[6].nome }),
+];
+
+// Mercado de usados (Fenauto). Mesmo conteúdo da carga em supabase/schema.sql.
 export const demoMercado = [
   {
     mes: '2026-10-01',

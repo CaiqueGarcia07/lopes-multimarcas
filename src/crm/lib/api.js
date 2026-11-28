@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
-import { demoFichas, demoFollowups, demoMercado, demoVeiculos } from './demoData.js';
+import { CFG_PADRAO } from './automacoes.js';
+import { demoFichas, demoFollowups, demoMercado, demoPerfis, demoTarefas, demoVeiculos } from './demoData.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '');
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
@@ -13,6 +14,15 @@ export const supabase = supabaseConfigurado
 
 const FICHA_SELECT = '*, veiculo:veiculos(id, nome, placa, cor, ano_modelo, preco_centavos, status)';
 
+const TAREFA_SELECT =
+  '*, ficha:propostas(id, nome, celular, status, protocolo, origem, valor_entrada_centavos, instituicao_financeira, dados, veiculo:veiculos(id, nome, preco_centavos)), veiculo:veiculos(id, nome, placa, preco_centavos, fipe, entrou_em, status)';
+
+/** Foto do carro: caminho no bucket ou URL completa (fotos herdadas do site). */
+const ehUrl = (path) => /^https?:\/\//.test(path || '');
+
+// Tarefas abertas + concluídas nas últimas 2 semanas (histórico recente).
+const desdeConcluidas = () => new Date(Date.now() - 14 * 86_400_000).toISOString();
+
 export function createSupabaseApi(client, userEmail) {
   const unwrap = ({ data, error }) => {
     if (error) throw new Error(error.message);
@@ -21,6 +31,7 @@ export function createSupabaseApi(client, userEmail) {
 
   return {
     demo: false,
+    usuario: userEmail,
 
     async listFichas() {
       return unwrap(
@@ -72,6 +83,7 @@ export function createSupabaseApi(client, userEmail) {
     },
 
     fotoUrl(path) {
+      if (ehUrl(path)) return path;
       return client.storage.from('veiculos').getPublicUrl(path).data.publicUrl;
     },
 
@@ -90,10 +102,88 @@ export function createSupabaseApi(client, userEmail) {
       return unwrap(await client.from('perfis').select('*').order('email'));
     },
 
-    async salvarPerfil(email, papel) {
+    async salvarPerfil(email, papel, extras = {}) {
       return unwrap(
-        await client.from('perfis').upsert({ email: email.trim().toLowerCase(), papel }).select().single(),
+        await client
+          .from('perfis')
+          .upsert({ email: email.trim().toLowerCase(), papel, ...extras })
+          .select()
+          .single(),
       );
+    },
+
+    // ---- Tarefas e agenda ----
+    async listTarefas() {
+      return unwrap(
+        await client
+          .from('tarefas')
+          .select(TAREFA_SELECT)
+          .or(`situacao.eq.aberta,concluida_em.gte.${desdeConcluidas()}`)
+          .order('vence_em')
+          .limit(1000),
+      );
+    },
+
+    async criarTarefa(tarefa) {
+      return unwrap(
+        await client
+          .from('tarefas')
+          .insert({ ...tarefa, criado_por: userEmail })
+          .select(TAREFA_SELECT)
+          .single(),
+      );
+    },
+
+    async atualizarTarefa(id, patch) {
+      const extra =
+        patch.situacao && patch.situacao !== 'aberta'
+          ? { concluida_em: new Date().toISOString(), concluida_por: userEmail }
+          : patch.situacao === 'aberta'
+            ? { concluida_em: null, concluida_por: null }
+            : {};
+      return unwrap(
+        await client
+          .from('tarefas')
+          .update({ ...patch, ...extra })
+          .eq('id', id)
+          .select(TAREFA_SELECT)
+          .single(),
+      );
+    },
+
+    // ---- Rodízio, SLA e automações ----
+    async repassarLead(id) {
+      return unwrap(await client.rpc('repassar_lead', { p_id: id, p_motivo: 'Repasse manual' }));
+    },
+
+    async lerAutomacoes() {
+      const { data, error } = await client.from('crm_config').select('dados').eq('chave', 'automacoes').maybeSingle();
+      if (error) return { ...CFG_PADRAO };
+      return { ...CFG_PADRAO, ...(data?.dados || {}) };
+    },
+
+    async salvarAutomacoes(cfg) {
+      unwrap(
+        await client
+          .from('crm_config')
+          .upsert({ chave: 'automacoes', dados: cfg, atualizado_em: new Date().toISOString(), atualizado_por: userEmail })
+          .select('chave'),
+      );
+    },
+
+    async executarAutomacoes() {
+      return unwrap(await client.rpc('executar_automacoes'));
+    },
+
+    // Tarefa criada por gatilho (lead novo, venda, cron) aparece sem recarregar.
+    onTarefasMudaram(callback) {
+      const canal = client
+        .channel('tarefas-mudancas')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tarefas' }, () => callback())
+        .subscribe();
+      return () => {
+        client.removeChannel(canal);
+      };
     },
 
     async removerPerfil(email) {
@@ -143,6 +233,16 @@ export function createSupabaseApi(client, userEmail) {
 
     async salvarFipeVeiculo(id, fipe) {
       return unwrap(await client.from('veiculos').update({ fipe }).eq('id', id).select().single());
+    },
+
+    // Placa → dados do veículo (Edge Function consulta-placa, token fica no servidor).
+    async consultarPlaca(placa, { atualizar = false } = {}) {
+      const { data, error } = await client.functions.invoke('consulta-placa', { body: { placa, atualizar } });
+      if (error) {
+        const corpo = await error.context?.json?.().catch(() => null);
+        throw new Error(corpo?.error || 'Não foi possível consultar a placa agora.');
+      }
+      return data;
     },
 
     // Mercado de usados (Fenauto), um registro por mês.
@@ -234,10 +334,11 @@ export function createDemoApi() {
   let followups = demoFollowups.map((f) => ({ ...f }));
   let anexosDemo = [];
   const fotosDemo = new Map();
-  let perfisDemo = [
-    { email: 'gerencia@lopesmultimarcas.com.br', papel: 'admin' },
-    { email: 'vendas@lopesmultimarcas.com.br', papel: 'equipe' },
-  ];
+  let perfisDemo = demoPerfis.map((p) => ({ ...p }));
+  let tarefas = demoTarefas.map((t) => ({ ...t }));
+  let cfgDemo = { ...CFG_PADRAO };
+  let rodizio = null;
+  const eu = demoPerfis[1].email;
   let configDemo = null;
   let modelosDemo = null;
   let seq = 100;
@@ -246,10 +347,86 @@ export function createDemoApi() {
     ...ficha,
     veiculo: veiculos.find((v) => v.id === ficha.veiculo_id) || null,
   });
+  const comRelacoes = (tarefa) => {
+    const ficha = fichas.find((f) => f.id === tarefa.proposta_id);
+    return {
+      ...tarefa,
+      ficha: ficha ? comVeiculo(ficha) : null,
+      veiculo: veiculos.find((v) => v.id === tarefa.veiculo_id) || null,
+    };
+  };
+  const agoraIso = () => new Date().toISOString();
+
+  // Os gatilhos do banco, reproduzidos em memória para a demonstração.
+  const criarTarefaAuto = (chave, campos) => {
+    if (tarefas.some((t) => t.chave_auto === chave)) return;
+    tarefas = [
+      ...tarefas,
+      { id: `t-demo-${seq++}`, situacao: 'aberta', criado_por: 'automação', criado_em: agoraIso(), chave_auto: chave, ...campos },
+    ];
+  };
+  const concluirPrimeiroContato = (fichaId, quem) => {
+    tarefas = tarefas.map((t) =>
+      t.chave_auto === `primeiro:${fichaId}` && t.situacao === 'aberta'
+        ? { ...t, situacao: 'concluida', concluida_em: agoraIso(), concluida_por: quem }
+        : t,
+    );
+  };
+  const proximoVendedor = (excluir) => {
+    const fila = perfisDemo.filter((p) => p.recebe_leads && p.email !== excluir).map((p) => p.email).sort();
+    if (!fila.length) return null;
+    const proximo = fila.find((e) => e > (rodizio || '')) || fila[0];
+    rodizio = proximo;
+    return proximo;
+  };
+  const aplicarGatilhos = (antes, depois) => {
+    if (antes.status === 'novo' && depois.status !== 'novo') {
+      depois.primeiro_contato_em = depois.primeiro_contato_em || agoraIso();
+      concluirPrimeiroContato(depois.id, 'automação');
+    }
+    if (depois.responsavel !== antes.responsavel) {
+      depois.atribuido_em = agoraIso();
+      tarefas = tarefas.map((t) =>
+        t.proposta_id === depois.id && t.situacao === 'aberta' ? { ...t, responsavel: depois.responsavel } : t,
+      );
+    }
+    if (depois.status === 'convertido' && antes.status !== 'convertido') {
+      depois.vendido_em = agoraIso();
+      if (depois.veiculo_id) {
+        veiculos = veiculos.map((v) => (v.id === depois.veiculo_id ? { ...v, status: 'vendido' } : v));
+      }
+      for (const dias of cfgDemo.posvenda_dias) {
+        const vence = new Date();
+        vence.setDate(vence.getDate() + dias);
+        vence.setHours(10, 0, 0, 0);
+        criarTarefaAuto(`posvenda${dias}:${depois.id}`, {
+          tipo: 'pos_venda',
+          titulo: `Pós-venda de ${dias} dias — ${(depois.nome || 'cliente').split(' ')[0]}`,
+          vence_em: vence.toISOString(),
+          proposta_id: depois.id,
+          responsavel: depois.responsavel,
+          modelo_whatsapp: `pos_venda_${dias}`,
+        });
+      }
+    } else if (depois.status !== 'convertido') {
+      depois.vendido_em = null;
+    }
+    if (['reprovado', 'arquivado'].includes(depois.status) && antes.status !== depois.status) {
+      tarefas = tarefas.map((t) =>
+        t.proposta_id === depois.id &&
+        t.situacao === 'aberta' &&
+        ['contato', 'primeiro_contato', 'visita', 'documentos'].includes(t.tipo)
+          ? { ...t, situacao: 'cancelada', concluida_em: agoraIso(), concluida_por: 'automação' }
+          : t,
+      );
+    }
+    return depois;
+  };
   const latency = () => new Promise((resolve) => setTimeout(resolve, 120));
 
   return {
     demo: true,
+    usuario: eu,
 
     async listFichas() {
       await latency();
@@ -261,7 +438,7 @@ export function createDemoApi() {
     async updateFicha(id, patch) {
       await latency();
       fichas = fichas.map((f) =>
-        f.id === id ? { ...f, ...patch, atualizado_em: new Date().toISOString() } : f,
+        f.id === id ? aplicarGatilhos(f, { ...f, ...patch, atualizado_em: agoraIso() }) : f,
       );
       return comVeiculo(fichas.find((f) => f.id === id));
     },
@@ -270,7 +447,7 @@ export function createDemoApi() {
       await latency();
       const agora = new Date().toISOString();
       fichas = fichas.map((f) =>
-        ids.includes(f.id) ? { ...f, status, atualizado_em: agora } : f,
+        ids.includes(f.id) ? aplicarGatilhos(f, { ...f, status, atualizado_em: agora }) : f,
       );
       return ids.map((id) => ({ id }));
     },
@@ -319,6 +496,7 @@ export function createDemoApi() {
     },
 
     fotoUrl(path) {
+      if (ehUrl(path)) return path;
       return fotosDemo.get(path) || '';
     },
 
@@ -332,13 +510,86 @@ export function createDemoApi() {
       return perfisDemo;
     },
 
-    async salvarPerfil(email, papel) {
+    async salvarPerfil(email, papel, extras = {}) {
       await latency();
       const normalizado = email.trim().toLowerCase();
-      perfisDemo = [...perfisDemo.filter((p) => p.email !== normalizado), { email: normalizado, papel }].sort((a, b) =>
+      const anterior = perfisDemo.find((p) => p.email === normalizado) || { recebe_leads: true };
+      const perfil = { ...anterior, email: normalizado, papel, ...extras };
+      perfisDemo = [...perfisDemo.filter((p) => p.email !== normalizado), perfil].sort((a, b) =>
         a.email.localeCompare(b.email),
       );
-      return { email: normalizado, papel };
+      return perfil;
+    },
+
+    async listTarefas() {
+      await latency();
+      const limite = Date.now() - 14 * 86_400_000;
+      return tarefas
+        .filter((t) => t.situacao === 'aberta' || new Date(t.concluida_em).getTime() >= limite)
+        .map(comRelacoes)
+        .sort((a, b) => (a.vence_em < b.vence_em ? -1 : 1));
+    },
+
+    async criarTarefa(tarefa) {
+      await latency();
+      const nova = { id: `t-demo-${seq++}`, situacao: 'aberta', criado_por: eu, criado_em: agoraIso(), ...tarefa };
+      tarefas = [...tarefas, nova];
+      return comRelacoes(nova);
+    },
+
+    async atualizarTarefa(id, patch) {
+      await latency();
+      const extra =
+        patch.situacao && patch.situacao !== 'aberta'
+          ? { concluida_em: agoraIso(), concluida_por: eu }
+          : patch.situacao === 'aberta'
+            ? { concluida_em: null, concluida_por: null }
+            : {};
+      tarefas = tarefas.map((t) => (t.id === id ? { ...t, ...patch, ...extra } : t));
+      return comRelacoes(tarefas.find((t) => t.id === id));
+    },
+
+    async repassarLead(id) {
+      await latency();
+      const ficha = fichas.find((f) => f.id === id);
+      const novo = proximoVendedor(ficha?.responsavel);
+      if (!ficha || !novo || novo === ficha.responsavel) return ficha?.responsavel;
+      fichas = fichas.map((f) =>
+        f.id === id ? aplicarGatilhos(f, { ...f, responsavel: novo, repasses: (f.repasses || 0) + 1 }) : f,
+      );
+      const prazo = new Date(Date.now() + cfgDemo.sla_horas * 3_600_000).toISOString();
+      tarefas = tarefas.map((t) =>
+        t.chave_auto === `primeiro:${id}` && t.situacao === 'aberta' ? { ...t, vence_em: prazo } : t,
+      );
+      followups = [
+        {
+          id: `fu-demo-${seq++}`,
+          proposta_id: id,
+          autor: 'automação',
+          nota: `Lead repassado por ${eu} de ${ficha.responsavel || 'ninguém'} para ${novo}. Repasse manual.`,
+          criado_em: agoraIso(),
+        },
+        ...followups,
+      ];
+      return novo;
+    },
+
+    async lerAutomacoes() {
+      return { ...cfgDemo };
+    },
+
+    async salvarAutomacoes(cfg) {
+      await latency();
+      cfgDemo = { ...CFG_PADRAO, ...cfg };
+    },
+
+    async executarAutomacoes() {
+      await latency();
+      return { repassados: 0, aniversarios: 0, estoque_parado: 0 };
+    },
+
+    onTarefasMudaram() {
+      return () => {};
     },
 
     async removerPerfil(email) {
@@ -371,6 +622,28 @@ export function createDemoApi() {
       return veiculos.find((v) => v.id === id);
     },
 
+    // Demonstração: qualquer placa válida devolve um HB20 com duas versões possíveis.
+    async consultarPlaca(placa) {
+      await latency();
+      return {
+        placa,
+        marca: 'HYUNDAI',
+        modelo: 'HB20 1.0M COMFORT',
+        ano_fabricacao: '2023',
+        ano_modelo: '2024',
+        cor: 'PRATA',
+        combustivel: 'ALCOOL / GASOLINA',
+        tipo: 'carros',
+        municipio: 'SAO PAULO',
+        uf: 'SP',
+        do_cache: false,
+        versoes: [
+          { codigo_fipe: null, nome: 'HB20 Comfort Plus 1.0 Flex 12V Mec.', marca: 'Hyundai', codigo_marca: '26', codigo_modelo: '10861', ano_modelo: '2024', combustivel: 'Flex', valor_centavos: null, referencia: null },
+          { codigo_fipe: null, nome: 'HB20 Comfort 1.0 Flex 12V Mec.', marca: 'Hyundai', codigo_marca: '26', codigo_modelo: '9906', ano_modelo: '2024', combustivel: 'Flex', valor_centavos: null, referencia: null },
+        ],
+      };
+    },
+
     async listMercado() {
       await latency();
       return demoMercado;
@@ -390,12 +663,18 @@ export function createDemoApi() {
     async addFollowup(followup) {
       await latency();
       const novo = {
-        autor: 'demo@lopes',
+        autor: eu,
         ...followup,
         id: `fu-demo-${seq++}`,
-        criado_em: new Date().toISOString(),
+        criado_em: agoraIso(),
       };
       followups = [novo, ...followups];
+      if (!['automação', 'site'].includes(novo.autor)) {
+        fichas = fichas.map((f) =>
+          f.id === novo.proposta_id && !f.primeiro_contato_em ? { ...f, primeiro_contato_em: agoraIso() } : f,
+        );
+        concluirPrimeiroContato(novo.proposta_id, novo.autor);
+      }
       return novo;
     },
 

@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table.jsx';
 
 import { EsperaPill, PageHeading, StatusPill } from '../components/Pills.jsx';
+import { SlaPill } from '../components/Tarefas.jsx';
+import { nomeVendedor, slaInfo } from '../lib/automacoes.js';
 import {
   STATUS_OPTIONS,
   buscaEm,
@@ -34,7 +36,28 @@ const FAIXAS_ENTRADA = [
   { id: '15kmais', label: 'Acima de R$ 15 mil', test: (v) => v > 1500000 },
 ];
 
-const filtroInicial = { status: '', regiao: '', idade: '', veiculo: '', entrada: '', instituicao: '', indicacao: '' };
+const filtroInicial = {
+  status: '',
+  responsavel: '',
+  origem: '',
+  sla: '',
+  regiao: '',
+  idade: '',
+  veiculo: '',
+  entrada: '',
+  instituicao: '',
+  indicacao: '',
+};
+
+export const ORIGENS = [
+  { value: 'site-lopes-multimarcas', label: 'Ficha de financiamento' },
+  { value: 'site-contato', label: 'Contato do site' },
+  { value: 'meta-ads', label: 'Meta Ads' },
+];
+
+export const rotuloOrigem = (origem) => ORIGENS.find((o) => o.value === origem)?.label || origem;
+
+const EU = '__eu__';
 
 // O Radix Select reserva a string vazia, então "todos" representa o filtro desligado.
 const TODOS = '__todos__';
@@ -57,7 +80,7 @@ function Filtro({ label, valor, onChange, opcoes, className }) {
   );
 }
 
-export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFicha }) {
+export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFicha, perfis = [], cfg, usuario }) {
   const [filtros, setFiltros] = useState(filtroInicial);
 
   const opcoes = useMemo(() => {
@@ -73,6 +96,16 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
     return fichas.filter((ficha) => {
       if (!buscaEm(ficha, busca)) return false;
       if (filtros.status && ficha.status !== filtros.status) return false;
+      if (filtros.responsavel) {
+        const alvo = filtros.responsavel === EU ? usuario : filtros.responsavel;
+        if (ficha.responsavel !== alvo) return false;
+      }
+      if (filtros.origem && ficha.origem !== filtros.origem) return false;
+      if (filtros.sla) {
+        const sla = slaInfo(ficha, cfg);
+        if (filtros.sla === 'estourado' && !sla?.estourado) return false;
+        if (filtros.sla === 'correndo' && (!sla || sla.estourado)) return false;
+      }
       if (filtros.regiao && regiaoDa(ficha) !== filtros.regiao) return false;
       if (filtros.veiculo && ficha.veiculo_id !== filtros.veiculo) return false;
       if (filtros.instituicao && ficha.instituicao_financeira !== filtros.instituicao) return false;
@@ -87,7 +120,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
       }
       return true;
     });
-  }, [fichas, busca, filtros]);
+  }, [fichas, busca, filtros, usuario, cfg]);
 
   const set = (campo) => (valor) => setFiltros((atual) => ({ ...atual, [campo]: valor }));
   const temFiltro = busca || Object.values(filtros).some(Boolean);
@@ -106,6 +139,27 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
 
       <Card className="flex flex-row flex-wrap items-center gap-2.5 p-3">
         <Filtro label="Situação" valor={filtros.status} onChange={set('status')} opcoes={STATUS_OPTIONS} className="w-[10.5rem]" />
+        <Filtro
+          label="Responsável"
+          valor={filtros.responsavel}
+          onChange={set('responsavel')}
+          opcoes={[
+            { value: EU, label: 'Meus leads' },
+            ...perfis.map((p) => ({ value: p.email, label: nomeVendedor(p.email, perfis) })),
+          ]}
+          className="w-[11.5rem]"
+        />
+        <Filtro label="Origem" valor={filtros.origem} onChange={set('origem')} opcoes={ORIGENS} className="w-[12rem]" />
+        <Filtro
+          label="Prazo"
+          valor={filtros.sla}
+          onChange={set('sla')}
+          opcoes={[
+            { value: 'estourado', label: 'SLA estourado' },
+            { value: 'correndo', label: 'Aguardando 1º contato' },
+          ]}
+          className="w-[11rem]"
+        />
         <Filtro label="Região" valor={filtros.regiao} onChange={set('regiao')} opcoes={paraOpcoes(opcoes.regioes)} className="w-[10.5rem]" />
         <Filtro
           label="Idade"
@@ -151,7 +205,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
             ))}
           </div>
         ) : (
-          <Table className="min-w-[62rem]">
+          <Table className="min-w-[68rem]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Cliente</TableHead>
@@ -159,6 +213,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
                 <TableHead>Contato</TableHead>
                 <TableHead>Carro</TableHead>
                 <TableHead>Entrada</TableHead>
+                <TableHead>Responsável</TableHead>
                 <TableHead>Situação</TableHead>
                 <TableHead>Espera</TableHead>
                 <TableHead>Recebida</TableHead>
@@ -172,7 +227,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
                     <TableCell>
                       <strong className="block font-semibold">{nomeDa(ficha)}</strong>
                       <small className="text-muted-foreground">
-                        {[idade && `${idade} anos`, regiaoDa(ficha), ficha.origem === 'meta-ads' && 'Meta Ads']
+                        {[idade && `${idade} anos`, regiaoDa(ficha), ficha.origem !== 'site-lopes-multimarcas' && rotuloOrigem(ficha.origem)]
                           .filter(Boolean)
                           .join(' · ') || '—'}
                       </small>
@@ -187,7 +242,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
                         <>
                           <span className="block">{ficha.veiculo.nome}</span>
                           <small className="text-muted-foreground">
-                            {ficha.veiculo.placa} · {fmtBRL(ficha.veiculo.preco_centavos)}
+                            {[ficha.veiculo.placa, fmtBRL(ficha.veiculo.preco_centavos)].filter(Boolean).join(' · ')}
                           </small>
                         </>
                       ) : (
@@ -195,11 +250,17 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
                       )}
                     </TableCell>
                     <TableCell className="tabular-nums">{fmtBRL(ficha.valor_entrada_centavos)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {nomeVendedor(ficha.responsavel, perfis) || <span className="text-muted-foreground/70">—</span>}
+                    </TableCell>
                     <TableCell>
                       <StatusPill status={ficha.status} />
                     </TableCell>
                     <TableCell>
-                      <EsperaPill ficha={ficha} />
+                      <div className="flex flex-col items-start gap-1">
+                        <EsperaPill ficha={ficha} />
+                        <SlaPill ficha={ficha} cfg={cfg} />
+                      </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{fmtDate(ficha.criado_em)}</TableCell>
                   </TableRow>
@@ -207,7 +268,7 @@ export default function Fichas({ fichas, veiculos, busca, carregando, onAbrirFic
               })}
               {filtradas.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
                     Nenhuma ficha encontrada com esses critérios.
                   </TableCell>
                 </TableRow>

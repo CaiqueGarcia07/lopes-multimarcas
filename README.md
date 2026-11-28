@@ -162,6 +162,29 @@ Os leads chegam pela Edge Function [`supabase/functions/meta-leads`](supabase/fu
 8. **Coloque o app em modo Ao vivo** (no topo do painel do app). Em modo de desenvolvimento o Meta só envia leads de quem tem função no app.
 9. **Teste** na [ferramenta de teste de anúncios de cadastro](https://developers.facebook.com/tools/lead-ads-testing): crie um lead e ele aparece no CRM em segundos. Se não aparecer, veja *Edge Functions → meta-leads → Logs* no Supabase.
 
+## Agenda, rodízio e pós-venda (fase 7)
+
+Execute [`supabase/schema-crm-v7.sql`](supabase/schema-crm-v7.sql) no SQL Editor. É o mesmo conjunto de funções do CRM da Pererekar:
+
+- **Agenda e tarefas**: próximo contato, visitas, documentos e tarefas automáticas, com aviso das atrasadas.
+- **Rodízio de leads**: cada ficha nova vai para o próximo vendedor com "Recebe leads" ligado (Administração → Equipe).
+- **Prazo de resposta (SLA)**: lead sem contato dentro do prazo é repassado sozinho no horário de expediente; também há repasse manual.
+- **Pós-venda** de 7, 30 e 180 dias e **aniversário** de quem comprou, com modelos prontos de WhatsApp.
+- **Carro parado** há 45, 60 ou 90 dias vira tarefa, com sugestão de preço pela FIPE.
+- **Vitrine**: chaves "Publicado" e "Destaque", marca, modelo, versão, motor, opcionais e descrição de cada carro.
+- As regras ficam em Administração → Automações; o `pg_cron` roda `executar_automacoes()` a cada 15 minutos.
+
+### Cadastro de veículo pela placa
+
+No cadastro de veículo, a placa preenche marca, modelo, versão, anos, cor, combustível e câmbio, e vincula o carro à FIPE. Se houver mais de uma versão possível, o vendedor escolhe a certa. Preço de venda, KM e observações ficam em branco.
+
+A consulta usa um provedor pago de dados veiculares (padrão: API Placas, `wdapi2.com.br`) por meio da Edge Function [`consulta-placa`](supabase/functions/consulta-placa/index.ts). O token fica só no servidor, e cada placa consultada é guardada por 30 dias na tabela `consultas_placa`, então a mesma placa não é cobrada duas vezes.
+
+```bash
+npx supabase secrets set PLACA_API_TOKEN=seu-token
+npx supabase functions deploy consulta-placa
+```
+
 ## Envio por webhook (alternativa)
 
 Sem as variáveis do Supabase, o formulário usa `VITE_PROPOSAL_API_URL`:

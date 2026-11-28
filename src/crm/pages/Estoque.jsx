@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   FilterX,
+  Globe,
+  Hourglass,
   Images,
   LayoutGrid,
   LoaderCircle,
@@ -28,12 +31,15 @@ import { Input } from '@/components/ui/input.jsx';
 import { Label } from '@/components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
+import { Switch } from '@/components/ui/switch.jsx';
 import { Textarea } from '@/components/ui/textarea.jsx';
 import { cn } from '@/lib/utils.js';
 
 import { maskCurrency, onlyDigits } from '../../utils/form.js';
+import { CadastroPorPlaca } from '../components/CadastroPorPlaca.jsx';
 import { STATUS_VEICULO, VisaoGaleria, VisaoGrade, VisaoLista } from '../components/EstoqueViews.jsx';
 import { PageHeading } from '../components/Pills.jsx';
+import { diasNoEstoque, faixaParado, fmtVencimento, sugestaoPreco } from '../lib/automacoes.js';
 import { fmtBRL } from '../lib/format.js';
 import {
   CAMBIOS,
@@ -65,7 +71,10 @@ const ORDENACOES = {
   recentes: { label: 'Adicionados por último', comparar: (a, b) => (a.criado_em < b.criado_em ? 1 : -1) },
   gastos_desc: { label: 'Maior gasto', comparar: (a, b) => totalGastos(b) - totalGastos(a) },
   liquido_desc: { label: 'Maior valor líquido', comparar: (a, b) => (valorLiquido(b) || 0) - (valorLiquido(a) || 0) },
+  patio_desc: { label: 'Mais tempo no pátio', comparar: (a, b) => (diasNoEstoque(b) || 0) - (diasNoEstoque(a) || 0) },
 };
+
+const hoje = () => new Date().toISOString().slice(0, 10);
 
 const filtroInicial = { status: '', carroceria: '', combustivel: '', cambio: '' };
 
@@ -84,9 +93,24 @@ const vazio = {
   observacoes: '',
   gastos: [],
   fotos: [],
+  entrou_em: '',
+  publicado: true,
+  destaque: false,
+  marca: '',
+  modelo: '',
+  versao: '',
+  motor: '',
+  alerta: '',
+  descricao: '',
+  observacoes_site: '',
+  opcionais: '',
+  slug: '',
+  fipe: null,
 };
 
-function SelectOpcional({ id, valor, onChange, opcoes, vazioLabel }) {
+function SelectOpcional({ id, valor, onChange, opcoes: base, vazioLabel }) {
+  // Valor antigo fora da lista (ex.: "Manual (5 marchas)") continua selecionável.
+  const opcoes = valor && !base.includes(valor) ? [valor, ...base] : base;
   return (
     <Select value={valor || NENHUM} onValueChange={(novo) => onChange(novo === NENHUM ? '' : novo)}>
       <SelectTrigger id={id}>
@@ -324,7 +348,57 @@ function EditorGastos({ gastos, preco, onChange }) {
   );
 }
 
-export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
+/** Carro parado: sugestão de preço e tarefas de revisão do veículo. */
+function AvisoParado({ veiculo, cfg, tarefas, onAplicar, onAtualizarTarefa }) {
+  const sugestao = sugestaoPreco(veiculo, cfg);
+  const abertas = tarefas.filter((t) => t.veiculo_id === veiculo.id && t.situacao === 'aberta');
+  if (!faixaParado(veiculo, cfg) && abertas.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-amber-500/8 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Hourglass className="size-5 shrink-0 text-amber-600 dark:text-amber-300" />
+        <div className="min-w-[12rem] flex-1 text-[0.86rem]">
+          <strong className="block">Parado há {diasNoEstoque(veiculo)} dias no pátio</strong>
+          {sugestao ? (
+            <span className="text-muted-foreground">
+              Sugestão: <strong className="text-foreground">{fmtBRL(sugestao.sugerido)}</strong> — {sugestao.motivo}
+              {sugestao.fipe ? ` · FIPE ${fmtBRL(sugestao.fipe)}` : ''}.
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Sem sugestão de preço: o preço atual já está abaixo da referência.</span>
+          )}
+        </div>
+        {sugestao && (
+          <Button type="button" size="sm" variant="secondary" onClick={() => onAplicar(sugestao.sugerido)}>
+            Aplicar sugestão
+          </Button>
+        )}
+      </div>
+      {abertas.map((t) => (
+        <div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-amber-500/20 pt-3 text-[0.82rem]">
+          <span className="min-w-[10rem] flex-1">
+            {t.titulo} <span className="text-muted-foreground">· {fmtVencimento(t.vence_em)}</span>
+          </span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onAtualizarTarefa(t.id, { situacao: 'concluida' })}>
+            <Check /> Preço revisado
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Estoque({
+  veiculos,
+  fichas,
+  api,
+  onRecarregar,
+  cfg,
+  tarefas = [],
+  onAtualizarTarefa,
+  abrirVeiculoId,
+  onVeiculoAberto,
+}) {
   const [editando, setEditando] = useState(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -378,7 +452,7 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
 
   const abrirNovo = () => {
     setErro('');
-    setEditando({ ...vazio, gastos: [], fotos: [] });
+    setEditando({ ...vazio, gastos: [], fotos: [], entrou_em: hoje() });
   };
 
   const abrirEdicao = (veiculo) => {
@@ -399,8 +473,31 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
       observacoes: veiculo.observacoes || '',
       gastos: gastosDe(veiculo).map((g) => ({ ...g })),
       fotos: fotosDe(veiculo).map((f) => ({ ...f })),
+      entrou_em: veiculo.entrou_em || String(veiculo.criado_em || '').slice(0, 10) || hoje(),
+      publicado: veiculo.publicado !== false,
+      destaque: Boolean(veiculo.destaque),
+      marca: veiculo.marca || '',
+      modelo: veiculo.modelo || '',
+      versao: veiculo.versao || '',
+      motor: veiculo.motor || '',
+      alerta: veiculo.alerta || '',
+      descricao: veiculo.descricao || '',
+      observacoes_site: veiculo.observacoes_site || '',
+      opcionais: (veiculo.opcionais || []).join(', '),
+      slug: veiculo.slug || '',
+      fipe: veiculo.fipe || null,
+      original: veiculo,
     });
   };
+
+  // Vindo do dashboard ou da agenda ("carro parado"): abre o veículo pedido.
+  useEffect(() => {
+    if (!abrirVeiculoId) return;
+    const alvo = veiculos.find((v) => v.id === abrirVeiculoId);
+    if (alvo) abrirEdicao(alvo);
+    onVeiculoAberto?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirVeiculoId, veiculos]);
 
   const salvar = async (event) => {
     event.preventDefault();
@@ -423,6 +520,21 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
         observacoes: editando.observacoes.trim() || null,
         gastos: editando.gastos.filter((g) => g.valor_centavos > 0 || g.descricao.trim()),
         fotos: editando.fotos,
+        entrou_em: editando.entrou_em || hoje(),
+        publicado: editando.publicado,
+        destaque: editando.destaque,
+        marca: editando.marca.trim() || null,
+        modelo: editando.modelo.trim() || null,
+        versao: editando.versao.trim() || null,
+        motor: editando.motor.trim() || null,
+        alerta: editando.alerta.trim() || null,
+        descricao: editando.descricao.trim() || null,
+        observacoes_site: editando.observacoes_site.trim() || null,
+        opcionais: editando.opcionais
+          .split(',')
+          .map((o) => o.trim())
+          .filter(Boolean),
+        fipe: editando.fipe || null,
       });
       setEditando(null);
       await onRecarregar();
@@ -435,7 +547,7 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
 
   const excluir = async (veiculo) => {
     // eslint-disable-next-line no-alert
-    if (!window.confirm(`Excluir "${veiculo.nome}" (${veiculo.placa}) do estoque?`)) return;
+    if (!window.confirm(`Excluir "${veiculo.nome}"${veiculo.placa ? ` (${veiculo.placa})` : ''} do estoque?`)) return;
     await api.deleteVeiculo(veiculo.id);
     await onRecarregar();
   };
@@ -447,9 +559,24 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
     }));
 
   const definir = (chave) => (valor) => setEditando((atual) => ({ ...atual, [chave]: valor }));
+
+  // Dados vindos da placa: só sobrescreve o que veio preenchido. Preço, KM e
+  // observações nunca vêm da consulta.
+  const aplicarPlaca = ({ fipe, ...campos }) =>
+    setEditando((atual) => {
+      const preenchidos = Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor));
+      return { ...atual, ...preenchidos, fipe: fipe || atual.fipe };
+    });
   const setFiltro = (chave) => (valor) => setFiltros((atual) => ({ ...atual, [chave]: valor }));
 
-  const propsVisao = { veiculos: listados, fichasPorVeiculo, url: api.fotoUrl, onEditar: abrirEdicao, onExcluir: excluir };
+  const propsVisao = {
+    veiculos: listados,
+    fichasPorVeiculo,
+    url: api.fotoUrl,
+    onEditar: abrirEdicao,
+    onExcluir: excluir,
+    cfg,
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -585,8 +712,26 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
             <form onSubmit={salvar} className="flex flex-col gap-5">
               <DialogHeader>
                 <DialogTitle>{editando.id ? 'Editar veículo' : 'Novo veículo'}</DialogTitle>
-                <DialogDescription>Ficha técnica, fotos, situação e gastos lançados no veículo.</DialogDescription>
+                <DialogDescription>Ficha técnica, fotos, situação, gastos e o que aparece na vitrine.</DialogDescription>
               </DialogHeader>
+
+              {editando.original && (
+                <AvisoParado
+                  veiculo={editando.original}
+                  cfg={cfg}
+                  tarefas={tarefas}
+                  onAtualizarTarefa={onAtualizarTarefa}
+                  onAplicar={(centavos) => setEditando((atual) => ({ ...atual, preco: maskCurrency(String(centavos)) }))}
+                />
+              )}
+
+              <CadastroPorPlaca
+                key={editando.id || 'novo'}
+                api={api}
+                placaInicial={editando.placa}
+                editando={Boolean(editando.id)}
+                onAplicar={aplicarPlaca}
+              />
 
               <div className="flex flex-col gap-2">
                 <Label htmlFor="veiculo-nome">
@@ -670,6 +815,10 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
                   />
                 </div>
                 <div className="flex flex-col gap-2">
+                  <Label htmlFor="veiculo-entrada">Entrou no pátio em</Label>
+                  <Input id="veiculo-entrada" type="date" value={editando.entrou_em} onChange={campo('entrou_em')} />
+                </div>
+                <div className="flex flex-col gap-2">
                   <Label htmlFor="veiculo-status">Situação</Label>
                   <Select value={editando.status} onValueChange={definir('status')}>
                     <SelectTrigger id="veiculo-status">
@@ -687,14 +836,83 @@ export default function Estoque({ veiculos, fichas, api, onRecarregar }) {
               </div>
 
               <div className="flex flex-col gap-2">
-                <Label htmlFor="veiculo-obs">Observações</Label>
+                <Label htmlFor="veiculo-obs">Observações internas</Label>
                 <Textarea
                   id="veiculo-obs"
                   value={editando.observacoes}
                   onChange={campo('observacoes')}
                   rows={2}
-                  placeholder="Detalhes internos do veículo"
+                  placeholder="Detalhes internos do veículo (não aparecem para o cliente)"
                 />
+              </div>
+
+              <Separator />
+
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-2 text-[0.95rem] font-bold tracking-tight">
+                    <Globe className="size-4 text-brand-strong dark:text-brand" />
+                    Vitrine
+                  </h3>
+                </div>
+                <div className="flex flex-wrap gap-x-8 gap-y-3">
+                  <label className="flex items-center gap-2.5 text-[0.86rem] font-semibold">
+                    <Switch checked={editando.publicado} onCheckedChange={definir('publicado')} />
+                    Publicado na vitrine
+                  </label>
+                  <label className="flex items-center gap-2.5 text-[0.86rem] font-semibold">
+                    <Switch checked={editando.destaque} onCheckedChange={definir('destaque')} />
+                    Destaque (aparece primeiro)
+                  </label>
+                </div>
+                <p className="text-[0.78rem] text-muted-foreground">
+                  A vitrine é a lista de carros que o cliente escolhe na ficha de financiamento. Carro vendido ou
+                  reservado sai dela sozinho; desligue "Publicado" para esconder um carro disponível.
+                </p>
+                <div className="grid gap-4 sm:grid-cols-4">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="site-marca">Marca</Label>
+                    <Input id="site-marca" value={editando.marca} onChange={campo('marca')} placeholder="Hyundai" />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="site-modelo">Modelo</Label>
+                    <Input id="site-modelo" value={editando.modelo} onChange={campo('modelo')} placeholder="HB20S" />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-2">
+                    <Label htmlFor="site-versao">Versão</Label>
+                    <Input id="site-versao" value={editando.versao} onChange={campo('versao')} placeholder="Comfort Plus 1.6 16V 4P" />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="site-motor">Motor</Label>
+                    <Input id="site-motor" value={editando.motor} onChange={campo('motor')} placeholder="1.6 16V" />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-3">
+                    <Label htmlFor="site-alerta">Aviso em destaque</Label>
+                    <Input
+                      id="site-alerta"
+                      value={editando.alerta}
+                      onChange={campo('alerta')}
+                      placeholder="Ex.: Histórico de sinistro (deixe vazio se não houver)"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-4">
+                    <Label htmlFor="site-opcionais">Itens e opcionais</Label>
+                    <Input
+                      id="site-opcionais"
+                      value={editando.opcionais}
+                      onChange={campo('opcionais')}
+                      placeholder="Ar-condicionado, Direção hidráulica, Vidros elétricos"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-2">
+                    <Label htmlFor="site-descricao">Descrição pública</Label>
+                    <Textarea id="site-descricao" rows={3} value={editando.descricao} onChange={campo('descricao')} />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-2">
+                    <Label htmlFor="site-obs">Observações públicas</Label>
+                    <Textarea id="site-obs" rows={3} value={editando.observacoes_site} onChange={campo('observacoes_site')} />
+                  </div>
+                </div>
               </div>
 
               <Separator />

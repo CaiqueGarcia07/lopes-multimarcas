@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BriefcaseBusiness,
+  CalendarClock,
   CarFront,
+  Globe,
+  Plus,
+  Shuffle,
   Check,
   Clock,
   Copy,
@@ -37,6 +41,8 @@ import { cn } from '@/lib/utils.js';
 import { maskCurrency, onlyDigits } from '../../utils/form.js';
 import EnviarWhatsApp from '../components/EnviarWhatsApp.jsx';
 import { EsperaPill, StatusPill } from '../components/Pills.jsx';
+import { NovaTarefaDialog, SlaPill, TarefaLinha, useModelosDaFicha } from '../components/Tarefas.jsx';
+import { atalhosDeData, nomeVendedor, tarefasAbertas } from '../lib/automacoes.js';
 import {
   STATUS_META,
   STATUS_OPTIONS,
@@ -164,7 +170,26 @@ const GradeInfo = ({ children }) => (
   <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">{children}</div>
 );
 
-export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFechar }) {
+const SEM_RESPONSAVEL = '__ninguem__';
+const SEM_AGENDA = '__sem__';
+
+export default function FichaDetail({
+  ficha,
+  veiculos,
+  api,
+  onAtualizar,
+  onFechar,
+  perfis = [],
+  cfg,
+  tarefas = [],
+  onAtualizarTarefa,
+  onTarefaCriada,
+  onRepassar,
+}) {
+  const modelos = useModelosDaFicha(api);
+  const [criandoTarefa, setCriandoTarefa] = useState(false);
+  const [repassando, setRepassando] = useState(false);
+  const [agendarApos, setAgendarApos] = useState(SEM_AGENDA);
   const dados = ficha.dados || {};
   const cliente = dados.cliente || {};
   const residencia = dados.residencia || {};
@@ -200,7 +225,6 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
       instituicao_financeira: ficha.instituicao_financeira || '',
       indicacao: ficha.indicacao || '',
       regiao: ficha.regiao || residencia.bairro || '',
-      responsavel: ficha.responsavel || '',
       observacoes: ficha.observacoes || '',
     });
   }, [ficha, residencia.bairro]);
@@ -279,7 +303,6 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
         instituicao_financeira: (negociacao.instituicao_financeira || '').trim() || null,
         indicacao: negociacao.indicacao.trim() || null,
         regiao: negociacao.regiao.trim() || null,
-        responsavel: negociacao.responsavel.trim() || null,
         observacoes: negociacao.observacoes.trim() || null,
       });
       setAviso('Negociação salva.');
@@ -291,12 +314,61 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
     }
   };
 
+  // Anotar e já agendar o próximo passo: o follow-up nunca termina sem data.
   const registrarNota = async () => {
     if (!nota.trim()) return;
-    await api.addFollowup({ proposta_id: ficha.id, nota: nota.trim(), status_anterior: null, status_novo: null });
+    const texto = nota.trim();
+    await api.addFollowup({ proposta_id: ficha.id, nota: texto, status_anterior: null, status_novo: null });
+    const atalho = atalhosDeData().find((a) => a.label === agendarApos);
+    if (atalho) await agendarContato(atalho.data, `Retorno: ${texto.slice(0, 60)}`);
     setNota('');
+    setAgendarApos(SEM_AGENDA);
     carregarFollowups();
   };
+
+  const agendarContato = async (data, detalhe = null) => {
+    const criada = await api.criarTarefa({
+      tipo: 'contato',
+      titulo: `Retornar contato com ${nomeDa(ficha).split(' ')[0]}`,
+      detalhe,
+      vence_em: data.toISOString(),
+      proposta_id: ficha.id,
+      responsavel: ficha.responsavel || api.usuario || null,
+    });
+    onTarefaCriada?.(criada);
+  };
+
+  const trocarResponsavel = async (valor) => {
+    const responsavel = valor === SEM_RESPONSAVEL ? null : valor;
+    if (responsavel === (ficha.responsavel || null)) return;
+    await onAtualizar(ficha.id, { responsavel });
+    await api
+      .addFollowup({
+        proposta_id: ficha.id,
+        autor: 'automação',
+        nota: `Responsável alterado por ${api.usuario || 'equipe'} para ${nomeVendedor(responsavel, perfis) || 'ninguém'}.`,
+      })
+      .catch(() => {});
+    carregarFollowups();
+  };
+
+  const repassar = async () => {
+    setRepassando(true);
+    try {
+      await onRepassar(ficha.id);
+      carregarFollowups();
+    } finally {
+      setRepassando(false);
+    }
+  };
+
+  const abertasDaFicha = tarefasAbertas(tarefas);
+  const concluidasDaFicha = tarefas.filter((t) => t.situacao !== 'aberta');
+  const comFicha = (t) => ({ ...t, ficha: t.ficha || ficha });
+  const responsaveisListados =
+    ficha.responsavel && !perfis.some((p) => p.email === ficha.responsavel)
+      ? [{ email: ficha.responsavel }, ...perfis]
+      : perfis;
 
   const campo = (chave, mascara) => (event) =>
     setNegociacao((atual) => ({
@@ -328,6 +400,12 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
             <StatusPill status={ficha.status} />
             <EsperaPill ficha={ficha} icone={Clock} sufixo="sem movimentação" />
             <span>Recebida em {fmtDate(ficha.criado_em)}</span>
+            <SlaPill ficha={ficha} cfg={cfg} />
+            {ficha.origem === 'site-contato' && (
+              <Badge variant="outline" className="border-brand/30 bg-brand-soft text-accent-foreground">
+                <Globe /> Contato pelo site
+              </Badge>
+            )}
             {ficha.origem === 'meta-ads' && (
               <Badge variant="outline" className="border-brand/30 bg-brand-soft text-accent-foreground">
                 Meta Ads{ficha.dados?.meta?.campanha ? ` · ${ficha.dados.meta.campanha}` : ''}
@@ -369,8 +447,83 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
             </div>
           </Secao>
 
+          {dados.mensagemSite && (
+            <Secao icone={Globe} titulo="Mensagem enviada pelo site">
+              <blockquote className="rounded-md border-l-4 border-brand bg-secondary/60 px-4 py-3 text-[0.9rem] leading-relaxed break-words">
+                {dados.mensagemSite}
+              </blockquote>
+            </Secao>
+          )}
+
           <Secao icone={MessageCircle} titulo="Mensagem no WhatsApp">
             <EnviarWhatsApp ficha={ficha} api={api} onAtualizar={onAtualizar} onEnviado={carregarFollowups} />
+          </Secao>
+
+          <Secao icone={CalendarClock} titulo="Responsável e próximos passos">
+            <div className="flex min-w-0 flex-wrap items-end gap-3">
+              <div className="flex min-w-[12rem] flex-1 flex-col gap-2">
+                <Label htmlFor="ficha-responsavel">Vendedor responsável</Label>
+                <Select value={ficha.responsavel || SEM_RESPONSAVEL} onValueChange={trocarResponsavel}>
+                  <SelectTrigger id="ficha-responsavel" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_RESPONSAVEL}>Sem responsável</SelectItem>
+                    {responsaveisListados.map((p) => (
+                      <SelectItem key={p.email} value={p.email}>
+                        {nomeVendedor(p.email, perfis)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {onRepassar && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={repassar}
+                  disabled={repassando}
+                  title="Passa para o próximo vendedor do rodízio"
+                >
+                  {repassando ? <LoaderCircle className="animate-spin" /> : <Shuffle />} Repassar no rodízio
+                </Button>
+              )}
+            </div>
+            {ficha.repasses > 0 && (
+              <p className="text-[0.78rem] text-muted-foreground">
+                Repassado {ficha.repasses} {ficha.repasses === 1 ? 'vez' : 'vezes'} · com {nomeVendedor(ficha.responsavel, perfis) || 'ninguém'} desde {fmtDateTime(ficha.atribuido_em)}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <span className="text-[0.8rem] font-semibold text-muted-foreground">Agendar próximo contato</span>
+              <div className="flex flex-wrap gap-1.5">
+                {atalhosDeData().map((a) => (
+                  <Button key={a.label} type="button" size="sm" variant="secondary" onClick={() => agendarContato(a.data)}>
+                    {a.label}
+                  </Button>
+                ))}
+                <Button type="button" size="sm" variant="ghost" onClick={() => setCriandoTarefa(true)}>
+                  <Plus /> Outra tarefa
+                </Button>
+              </div>
+            </div>
+
+            {abertasDaFicha.length + concluidasDaFicha.length > 0 && (
+              <ul className="-mx-4 divide-y divide-border border-y border-border sm:-mx-5">
+                {[...abertasDaFicha, ...concluidasDaFicha.slice(0, 3)].map((t) => (
+                  <TarefaLinha
+                    key={t.id}
+                    tarefa={comFicha(t)}
+                    perfis={perfis}
+                    modelos={modelos}
+                    api={api}
+                    onAtualizarTarefa={onAtualizarTarefa}
+                    onAtualizarFicha={onAtualizar}
+                  />
+                ))}
+              </ul>
+            )}
           </Secao>
 
           <Secao icone={ShieldCheck} titulo="Autorização de uso dos dados">
@@ -382,12 +535,18 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
                 <strong className="block text-[0.88rem]">
                   {autorizado
                     ? 'Cliente autorizou o uso dos dados para simulações'
-                    : 'Sem registro de autorização nesta ficha'}
+                    : ficha.origem === 'site-contato' || ficha.origem === 'meta-ads'
+                      ? 'Autorizou apenas o contato — ainda não a análise de crédito'
+                      : 'Sem registro de autorização nesta ficha'}
                 </strong>
                 <span className="text-[0.76rem] text-muted-foreground">
                   {autorizado
                     ? `Aceite registrado em ${fmtDateTime(ficha.criado_em)}${versaoConsentimento ? ` · texto versão ${versaoConsentimento}` : ''} — análise de crédito e simulação de financiamento (LGPD, Lei nº 13.709/2018).`
-                    : 'Ficha anterior ao registro de consentimento ou importada manualmente.'}
+                    : ficha.origem === 'site-contato'
+                      ? `Aceitou o aviso de privacidade do site em ${fmtDateTime(ficha.criado_em)} para ser contatado. Para simular financiamento, envie o link da ficha completa.`
+                      : ficha.origem === 'meta-ads'
+                        ? 'Aceitou a política de privacidade no formulário do Meta. A autorização de análise de crédito é colhida na ficha completa.'
+                        : 'Ficha anterior ao registro de consentimento ou importada manualmente.'}
                 </span>
               </div>
               <Badge variant="outline" className="border-border text-muted-foreground">
@@ -484,15 +643,6 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
                   value={negociacao.regiao || ''}
                   onChange={campo('regiao')}
                   placeholder="Bairro / cidade"
-                />
-              </div>
-              <div className="flex min-w-0 flex-col gap-2">
-                <Label htmlFor="neg-responsavel">Responsável</Label>
-                <Input
-                  id="neg-responsavel"
-                  value={negociacao.responsavel || ''}
-                  onChange={campo('responsavel')}
-                  placeholder="Vendedor"
                 />
               </div>
               <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
@@ -746,6 +896,19 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
                 placeholder="Registrar contato, retorno do banco, combinado..."
                 onKeyDown={(event) => event.key === 'Enter' && registrarNota()}
               />
+              <Select value={agendarApos} onValueChange={setAgendarApos}>
+                <SelectTrigger className="w-[12.5rem]" aria-label="Agendar próximo contato ao registrar">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SEM_AGENDA}>Sem próximo contato</SelectItem>
+                  {atalhosDeData().map((a) => (
+                    <SelectItem key={a.label} value={a.label}>
+                      Retornar: {a.label.toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button variant="brand" onClick={registrarNota} disabled={!nota.trim()}>
                 Registrar
               </Button>
@@ -767,7 +930,11 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
                       </span>
                     )}
                     {item.nota && <p className="text-[0.86rem] leading-relaxed break-words">{item.nota}</p>}
-                    {item.autor && <small className="text-[0.7rem] text-muted-foreground">{item.autor}</small>}
+                    {item.autor && (
+                      <small className="text-[0.7rem] text-muted-foreground">
+                        {item.autor === 'site' ? 'pelo site' : item.autor === 'automação' ? 'automação' : nomeVendedor(item.autor, perfis)}
+                      </small>
+                    )}
                   </div>
                 </li>
               ))}
@@ -780,6 +947,14 @@ export default function FichaDetail({ ficha, veiculos, api, onAtualizar, onFecha
           </Secao>
         </div>
       </DialogContent>
+      <NovaTarefaDialog
+        open={criandoTarefa}
+        onOpenChange={setCriandoTarefa}
+        api={api}
+        perfis={perfis}
+        fichaFixa={ficha}
+        onCriada={onTarefaCriada}
+      />
     </Dialog>
   );
 }

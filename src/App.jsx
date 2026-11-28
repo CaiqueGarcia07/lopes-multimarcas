@@ -275,7 +275,14 @@ export default function App() {
   const confirmButtonRef = useRef(null);
 
   useEffect(() => {
-    listarVitrine().then(setVitrine);
+    listarVitrine().then((lista) => {
+      setVitrine(lista);
+      // Link com ?veiculo=<id> (ex.: enviado pelo vendedor): o carro já vem escolhido.
+      const pedido = new URLSearchParams(window.location.search).get('veiculo');
+      if (pedido && lista.some((v) => v.id === pedido)) {
+        setForm((atual) => (atual.veiculoId ? atual : { ...atual, veiculoId: pedido }));
+      }
+    });
     carregarConfigFormulario().then(setConfig);
   }, []);
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   CarFront,
   KanbanSquare,
   LayoutDashboard,
@@ -20,7 +21,9 @@ import { Input } from '@/components/ui/input.jsx';
 import { cn } from '@/lib/utils.js';
 
 import { createDemoApi, createSupabaseApi, supabase, supabaseConfigurado } from './lib/api.js';
+import { CFG_PADRAO, tarefasDe, tarefasPendentesHoje } from './lib/automacoes.js';
 import Admin from './pages/Admin.jsx';
+import Agenda from './pages/Agenda.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Esteira from './pages/Esteira.jsx';
 import Estoque from './pages/Estoque.jsx';
@@ -31,6 +34,7 @@ import Mercado from './pages/Mercado.jsx';
 
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'agenda', label: 'Agenda', icon: CalendarClock },
   { id: 'fichas', label: 'Fichas', icon: ListChecks },
   { id: 'esteira', label: 'Esteira', icon: KanbanSquare },
   { id: 'estoque', label: 'Estoque', icon: CarFront },
@@ -53,6 +57,10 @@ export default function CrmApp() {
   const [menuAberto, setMenuAberto] = useState(false);
   const [papel, setPapel] = useState('equipe');
   const [fichaChegou, setFichaChegou] = useState(null);
+  const [tarefas, setTarefas] = useState([]);
+  const [perfis, setPerfis] = useState([]);
+  const [cfg, setCfg] = useState(CFG_PADRAO);
+  const [veiculoAberto, setVeiculoAberto] = useState(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -79,9 +87,18 @@ export default function CrmApp() {
     setCarregando(true);
     setErro('');
     try {
-      const [f, v] = await Promise.all([api.listFichas(), api.listVeiculos()]);
+      const [f, v, t, p, c] = await Promise.all([
+        api.listFichas(),
+        api.listVeiculos(),
+        api.listTarefas().catch(() => []),
+        api.listPerfis().catch(() => []),
+        api.lerAutomacoes().catch(() => CFG_PADRAO),
+      ]);
       setFichas(f);
       setVeiculos(v);
+      setTarefas(t);
+      setPerfis(p);
+      setCfg(c);
     } catch (error) {
       setErro(
         /relation .* does not exist|schema cache/i.test(error.message)
@@ -106,7 +123,7 @@ export default function CrmApp() {
       const origem = nova.origem === 'meta-ads' ? 'Meta Ads' : 'site';
       if ('Notification' in window && Notification.permission === 'granted') {
         // eslint-disable-next-line no-new
-        new Notification('Nova ficha na Lopes', { body: `${nova.nome || 'Cliente'} pelo ${origem}` });
+        new Notification('Novo lead na Lopes', { body: `${nova.nome || 'Cliente'} pelo ${origem}` });
       }
     });
   }, [api, recarregar]);
@@ -116,13 +133,60 @@ export default function CrmApp() {
     api.meuPapel().then(setPapel).catch(() => setPapel('equipe'));
   }, [api]);
 
+  const recarregarTarefas = useCallback(async () => {
+    if (!api) return;
+    try {
+      setTarefas(await api.listTarefas());
+    } catch {
+      // Falha momentânea: a lista atual continua valendo até a próxima carga.
+    }
+  }, [api]);
+
+  // Tarefas nascem de gatilhos e do agendador do banco: escuta e recarrega.
+  useEffect(() => {
+    if (!api?.onTarefasMudaram) return undefined;
+    return api.onTarefasMudaram(() => recarregarTarefas());
+  }, [api, recarregarTarefas]);
+
+  // O SLA e os vencimentos mudam com o relógio: reavalia a tela a cada minuto.
+  const [, setRelogio] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setRelogio((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const atualizarTarefa = useCallback(
+    async (id, patch) => {
+      const atualizada = await api.atualizarTarefa(id, patch);
+      setTarefas((atuais) => atuais.map((t) => (t.id === id ? atualizada : t)));
+      return atualizada;
+    },
+    [api],
+  );
+
+  const tarefaCriada = useCallback((nova) => {
+    setTarefas((atuais) => [...atuais.filter((t) => t.id !== nova.id), nova]);
+  }, []);
+
+  const repassarLead = useCallback(
+    async (id) => {
+      const novo = await api.repassarLead(id);
+      await recarregar();
+      return novo;
+    },
+    [api, recarregar],
+  );
+
   const atualizarFicha = useCallback(
     async (id, patch) => {
       const atualizada = await api.updateFicha(id, patch);
       setFichas((atuais) => atuais.map((f) => (f.id === id ? atualizada : f)));
+      // Situação e responsável mexem em tarefas (gatilhos do banco).
+      if ('status' in patch || 'responsavel' in patch) recarregarTarefas();
+      if (patch.status === 'convertido') api.listVeiculos().then(setVeiculos).catch(() => {});
       return atualizada;
     },
-    [api],
+    [api, recarregarTarefas],
   );
 
   const sair = async () => {
@@ -146,12 +210,27 @@ export default function CrmApp() {
     setMenuAberto(false);
   };
 
+  const abrirVeiculo = (id) => {
+    setVeiculoAberto(id);
+    setPage('estoque');
+  };
+
   const detalhe = detalheId ? fichas.find((f) => f.id === detalheId) : null;
   const alternarTema = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const ehAdmin = papel === 'admin';
   const paginas = ehAdmin ? [...PAGES, PAGINA_ADMIN] : PAGES;
   // Se o papel mudar enquanto a aba admin está aberta, volta para o dashboard.
   const paginaAtual = page === 'admin' && !ehAdmin ? 'dashboard' : page;
+  const pendentesMeus = api ? tarefasPendentesHoje(tarefasDe(tarefas, api.usuario)).length : 0;
+  const propsTarefas = {
+    tarefas,
+    perfis,
+    cfg,
+    api,
+    onAtualizarTarefa: atualizarTarefa,
+    onTarefaCriada: tarefaCriada,
+    onAbrirVeiculo: abrirVeiculo,
+  };
 
   if (!api) {
     return (
@@ -215,6 +294,14 @@ export default function CrmApp() {
               )}
             >
               <Icon className="size-[1.15rem]" /> {label}
+              {id === 'agenda' && pendentesMeus > 0 && (
+                <span
+                  className="ml-auto grid min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[0.72rem] font-bold text-white tabular-nums"
+                  title={`${pendentesMeus} tarefa(s) sua(s) atrasada(s) ou para hoje`}
+                >
+                  {pendentesMeus}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -224,7 +311,7 @@ export default function CrmApp() {
             className="truncate px-3 text-[0.78rem] text-sidebar-foreground/50"
             title={demoMode ? 'Modo demonstração' : session?.user?.email}
           >
-            {demoMode ? 'Demonstração' : session?.user?.email}
+            {demoMode ? `Demonstração (${perfis.find((p) => p.email === api.usuario)?.nome || 'equipe'})` : session?.user?.email}
           </span>
           <button
             type="button"
@@ -327,8 +414,18 @@ export default function CrmApp() {
               carregando={carregando}
               onAbrirFicha={setDetalheId}
               onIrPara={setPage}
-              api={api}
               onAtualizar={atualizarFicha}
+              onRepassar={repassarLead}
+              {...propsTarefas}
+            />
+          )}
+          {paginaAtual === 'agenda' && (
+            <Agenda
+              fichas={fichas}
+              carregando={carregando}
+              onAbrirFicha={setDetalheId}
+              onAtualizarFicha={atualizarFicha}
+              {...propsTarefas}
             />
           )}
           {paginaAtual === 'fichas' && (
@@ -338,10 +435,15 @@ export default function CrmApp() {
               busca={busca}
               carregando={carregando}
               onAbrirFicha={setDetalheId}
+              perfis={perfis}
+              cfg={cfg}
+              usuario={api.usuario}
             />
           )}
           {paginaAtual === 'esteira' && (
             <Esteira
+              cfg={cfg}
+              perfis={perfis}
               fichas={fichas}
               api={api}
               onAtualizar={atualizarFicha}
@@ -350,10 +452,28 @@ export default function CrmApp() {
             />
           )}
           {paginaAtual === 'estoque' && (
-            <Estoque veiculos={veiculos} fichas={fichas} api={api} onRecarregar={recarregar} />
+            <Estoque
+              veiculos={veiculos}
+              fichas={fichas}
+              api={api}
+              onRecarregar={recarregar}
+              cfg={cfg}
+              tarefas={tarefas}
+              onAtualizarTarefa={atualizarTarefa}
+              abrirVeiculoId={veiculoAberto}
+              onVeiculoAberto={() => setVeiculoAberto(null)}
+            />
           )}
           {paginaAtual === 'mercado' && <Mercado veiculos={veiculos} api={api} onRecarregar={recarregar} />}
-          {paginaAtual === 'admin' && <Admin api={api} />}
+          {paginaAtual === 'admin' && (
+            <Admin
+              api={api}
+              cfg={cfg}
+              onCfgSalva={setCfg}
+              onPerfisMudaram={() => api.listPerfis().then(setPerfis).catch(() => {})}
+              onAutomacoesExecutadas={recarregar}
+            />
+          )}
         </main>
       </div>
 
@@ -364,6 +484,12 @@ export default function CrmApp() {
           api={api}
           onAtualizar={atualizarFicha}
           onFechar={() => setDetalheId(null)}
+          perfis={perfis}
+          cfg={cfg}
+          tarefas={tarefas.filter((t) => t.proposta_id === detalhe.id)}
+          onAtualizarTarefa={atualizarTarefa}
+          onTarefaCriada={tarefaCriada}
+          onRepassar={repassarLead}
         />
       )}
     </div>

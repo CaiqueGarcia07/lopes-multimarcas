@@ -11,6 +11,7 @@ export const CARROCERIAS = [
   'Coupé',
   'Conversível',
   'Utilitário',
+  'Moto',
 ];
 
 export const COMBUSTIVEIS = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'GNV', 'Híbrido', 'Elétrico'];
@@ -85,6 +86,9 @@ export const textoBusca = (veiculo) =>
     veiculo.ano_modelo,
     veiculo.ano_fabricacao,
     veiculo.observacoes,
+    veiculo.marca,
+    veiculo.modelo,
+    veiculo.versao,
   ]
     .filter(Boolean)
     .join(' ')
