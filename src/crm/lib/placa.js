@@ -74,8 +74,17 @@ export function nomeMarca(texto) {
  * se ele não mandou nenhuma, procura na FIPE os modelos com o nome parecido.
  */
 export async function versoesDaConsulta(consulta) {
-  if (consulta.versoes?.length) return consulta.versoes;
+  const doProvedor = (consulta.versoes || []).map((v) => ({ ...v, origem: 'placa' }));
+  // A sugestão do provedor nem sempre traz a versão certa: completa com as
+  // outras versões do mesmo modelo e ano na FIPE (grátis), sem repetir.
+  const daFipe = await versoesFipe(consulta).catch(() => []);
+  const vistas = new Set(doProvedor.map((v) => normalizar(v.nome).replace(/\s+/g, ' ').trim()));
+  const extras = daFipe.filter((v) => !vistas.has(normalizar(v.nome).replace(/\s+/g, ' ').trim()));
+  return [...doProvedor, ...extras];
+}
 
+/** Versões da FIPE com o nome parecido com o modelo do documento, só do ano do carro. */
+async function versoesFipe(consulta) {
   const tipo = consulta.tipo;
   const marcas = await listarMarcas(tipo);
   const marca = sugerirMarca(marcas, consulta.marca);
@@ -93,7 +102,7 @@ export async function versoesDaConsulta(consulta) {
     if (doAno.size) modelos = modelos.filter((m) => doAno.has(String(m.codigo)));
   }
 
-  const alvo = tokens(consulta.modelo);
+  const alvo = tokens(consulta.modelo_documento || consulta.modelo);
   if (!alvo.length) return [];
   // A primeira palavra é o nome do modelo (GOL, ONIX, CG...): ela tem que bater.
   const [base, ...resto] = alvo;
@@ -101,13 +110,15 @@ export async function versoesDaConsulta(consulta) {
     .map((modelo) => {
       const t = tokens(modelo.nome);
       if (!t.includes(base)) return null;
-      return { modelo, nota: resto.filter((p) => t.includes(p)).length * 10 - t.length };
+      const bate = (p) => t.some((w) => w === p || (p.length >= 3 && w.length >= 3 && (w.startsWith(p) || p.startsWith(w))));
+      return { modelo, nota: resto.filter(bate).length * 10 - t.length };
     })
     .filter(Boolean)
     .sort((a, b) => b.nota - a.nota)
     .slice(0, 40);
 
   return candidatos.map(({ modelo }) => ({
+    origem: 'fipe',
     codigo_fipe: null,
     nome: modelo.nome,
     marca: marca.nome,

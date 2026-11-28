@@ -116,15 +116,21 @@ export function CadastroPorPlaca({ api, placaInicial = '', editando = false, onA
             {consulta.cor ? ` · ${consulta.cor}` : ''}
           </p>
           <p className="text-[0.82rem] font-semibold">
-            Essa placa tem {versoes.length} versões possíveis na FIPE. Qual é a deste carro?
+            Qual é a versão deste carro? {versoes.some((v) => v.origem === 'placa') ? 'As primeiras são as sugeridas pela consulta da placa.' : ''}
           </p>
           <div role="radiogroup" aria-label="Versões da FIPE" className="flex max-h-64 flex-col gap-1.5 overflow-y-auto pr-1">
             {versoes.map((versao, i) => {
               const chave = chaveVersao(versao, i);
               const ativa = chave === escolhida;
+              const inicioFipe = versao.origem === 'fipe' && i > 0 && versoes[i - 1].origem !== 'fipe';
               return (
+                <div key={chave} className="contents">
+                {inicioFipe && (
+                  <p className="mt-2 text-[0.76rem] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Outras versões na tabela FIPE
+                  </p>
+                )}
                 <label
-                  key={chave}
                   className={cn(
                     'flex cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-[0.84rem] transition-colors',
                     ativa ? 'border-brand ring-1 ring-brand' : 'border-border hover:bg-secondary',
@@ -148,6 +154,7 @@ export function CadastroPorPlaca({ api, placaInicial = '', editando = false, onA
                     <span className="shrink-0 font-semibold tabular-nums">{fmtBRL(versao.valor_centavos)}</span>
                   )}
                 </label>
+                </div>
               );
             })}
           </div>

@@ -24,7 +24,7 @@
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 //
 // Publicar: supabase functions deploy consulta-placa
-// (com verificação de JWT: só quem está logado no CRM pode consultar).
+// (com verificação de JWT; a função ainda confere se é um usuário logado).
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -220,6 +220,7 @@ async function consultarConsultaPlus(placa: string, token: string) {
   return {
     marca: texto(v.brand),
     modelo: [texto(v.model), texto(v.version)].filter(Boolean).join(' ') || null,
+    modelo_documento: texto(v.model),
     ano_fabricacao: texto(v.manufacture_year),
     ano_modelo: anoModelo,
     cor: texto(v.color),
@@ -249,6 +250,12 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return responder({ error: 'Use POST.' }, 405);
 
   try {
+    // A verificação de JWT do Supabase aceita a chave pública (anon), que fica
+    // exposta no navegador. Cada consulta custa dinheiro: só usuário logado.
+    const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const { data: sessao, error: erroSessao } = jwt ? await supabase.auth.getUser(jwt) : { data: null, error: true };
+    if (erroSessao || !sessao?.user) throw new Erro('Entre no CRM para consultar placas.', 401);
+
     const { placa: entrada, atualizar } = await req.json().catch(() => ({}));
     const placa = String(entrada || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     // Padrão antigo (ABC1234) ou Mercosul (ABC1D23).
