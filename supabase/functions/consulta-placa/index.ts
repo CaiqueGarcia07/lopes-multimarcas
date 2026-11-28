@@ -17,8 +17,10 @@
 // dias na tabela `consultas_placa`. Uma placa repetida não é cobrada de novo.
 //
 // Segredos (Supabase > Edge Functions > Secrets):
-//   PLACA_API_TOKEN     token do provedor (obrigatório)
-//   PLACA_API_PROVEDOR  "apiplacas" (padrão, wdapi2.com.br)
+//   PLACA_API_TOKEN     chave do provedor (obrigatório)
+//   PLACA_API_PROVEDOR  "consultaplus" (padrão, consultadeplaca.net: 20 consultas
+//                       grátis no cadastro, depois R$ 0,07) ou "apiplacas"
+//                       (wdapi2.com.br)
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 //
 // Publicar: supabase functions deploy consulta-placa
@@ -131,7 +133,106 @@ async function consultarApiPlacas(placa: string, token: string) {
   };
 }
 
+// ---- Provedor: Consulta Plus (consultadeplaca.net) ------------------------------
+
+const ERROS_CONSULTA_PLUS: Record<string, [string, number]> = {
+  missing_api_key: ['A chave da consulta de placa é inválida.', 502],
+  invalid_api_key: ['A chave da consulta de placa é inválida.', 502],
+  api_key_revoked: ['A chave da consulta de placa foi revogada. Gere outra no painel da Consulta Plus.', 502],
+  insufficient_balance: ['Os créditos da consulta de placa acabaram. Recarregue no painel da Consulta Plus.', 502],
+  daily_limit_exceeded: ['O limite diário de gasto com consultas de placa foi atingido.', 502],
+  rate_limited: ['Muitas consultas seguidas. Espere um pouco e tente de novo.', 429],
+  key_paused: ['A chave da consulta de placa foi pausada pelo provedor. Tente mais tarde.', 429],
+  test_plate_required: ['A chave cadastrada é de teste (cdp_test_): ela só consulta as placas TST0001 a TST0003.', 502],
+  service_unavailable: ['A consulta de placa está fora do ar agora. Tente de novo em alguns minutos.', 503],
+};
+
+const TIPO_CONSULTA_PLUS = (tipo: string | null) => {
+  const t = (tipo || '').toLowerCase();
+  if (/moto|ciclomotor/.test(t)) return 'motos';
+  if (/caminh|onibus|ônibus/.test(t)) return 'caminhoes';
+  return 'carros';
+};
+
+/** "18000.00" → 1800000 */
+const decimalEmCentavos = (v: unknown) => {
+  const n = Number.parseFloat(String(v ?? ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
+};
+
+async function consultarConsultaPlus(placa: string, token: string) {
+  const resposta = await fetch('https://consultadeplaca.net/api/v1/lookups', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      // Mesma placa no mesmo dia reaproveita a consulta em vez de cobrar de novo.
+      'Idempotency-Key': `crm-${placa}-${new Date().toISOString().slice(0, 10)}`,
+    },
+    body: JSON.stringify({ plate: placa }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const bruto = await resposta.json().catch(() => null);
+
+  if (!resposta.ok) {
+    const conhecido = ERROS_CONSULTA_PLUS[bruto?.code];
+    if (conhecido) throw new Erro(conhecido[0], conhecido[1]);
+    throw new Erro(`O provedor da placa respondeu com erro (${resposta.status}${bruto?.code ? `: ${bruto.code}` : ''}).`, 502);
+  }
+  if (bruto?.result === 'not_found' || !bruto?.vehicle) throw new Erro('Nenhum veículo encontrado com essa placa.', 404);
+
+  const v = bruto.vehicle as Record<string, any>;
+  const fipe = (v.fipe || {}) as Record<string, any>;
+  const lista = (Array.isArray(fipe.versions) ? fipe.versions : []) as Record<string, unknown>[];
+  const anoModelo = texto(v.model_year);
+
+  let versoes: Versao[] = [...lista]
+    .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+    .map((item) => ({
+      codigo_fipe: pegar(item, 'code'),
+      nome: pegar(item, 'version') || '',
+      marca: texto(v.brand),
+      codigo_marca: null,
+      codigo_modelo: null,
+      ano_modelo: anoModelo,
+      combustivel: pegar(item, 'fuel') || texto(v.fuel),
+      valor_centavos: decimalEmCentavos(item.amount),
+      referencia: null,
+    }))
+    .filter((item) => item.nome);
+
+  // Sem lista, mas com o código FIPE principal: uma versão só.
+  if (!versoes.length && texto(fipe.code)) {
+    versoes = [{
+      codigo_fipe: texto(fipe.code),
+      nome: texto(v.version) || texto(v.model) || '',
+      marca: texto(v.brand),
+      codigo_marca: null,
+      codigo_modelo: null,
+      ano_modelo: anoModelo,
+      combustivel: texto(v.fuel),
+      valor_centavos: decimalEmCentavos(fipe.amount),
+      referencia: null,
+    }];
+  }
+
+  return {
+    marca: texto(v.brand),
+    modelo: [texto(v.model), texto(v.version)].filter(Boolean).join(' ') || null,
+    ano_fabricacao: texto(v.manufacture_year),
+    ano_modelo: anoModelo,
+    cor: texto(v.color),
+    combustivel: texto(v.fuel),
+    tipo: TIPO_CONSULTA_PLUS(texto(v.type)),
+    municipio: texto(v.city),
+    uf: texto(v.state),
+    versoes,
+  };
+}
+
 const PROVEDORES: Record<string, (placa: string, token: string) => Promise<Record<string, unknown>>> = {
+  consultaplus: consultarConsultaPlus,
   apiplacas: consultarApiPlacas,
 };
 
@@ -168,7 +269,7 @@ Deno.serve(async (req) => {
     if (!token) {
       throw new Erro('A consulta por placa ainda não foi configurada. Falta o segredo PLACA_API_TOKEN no Supabase.', 503);
     }
-    const provedor = PROVEDORES[Deno.env.get('PLACA_API_PROVEDOR') || 'apiplacas'];
+    const provedor = PROVEDORES[Deno.env.get('PLACA_API_PROVEDOR') || 'consultaplus'];
     if (!provedor) throw new Erro('Provedor de placa desconhecido em PLACA_API_PROVEDOR.', 500);
 
     const dados = await provedor(placa, token);

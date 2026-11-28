@@ -10,6 +10,7 @@ import {
   consultarValor,
   listarAnos,
   listarAnosDaMarca,
+  listarAnosPorCodigo,
   listarMarcas,
   listarModelos,
   sugerirMarca,
@@ -148,6 +149,22 @@ export async function vincularVersao(consulta, versao) {
   let codigoModelo = versao.codigo_modelo;
 
   try {
+    // Versão com código FIPE e sem códigos de marca/modelo (Consulta Plus):
+    // liga direto pelo código, sem depender de bater o nome.
+    if (versao.codigo_fipe && !codigoModelo) {
+      const anos = await listarAnosPorCodigo(versao.codigo_fipe, tipo);
+      const ano = escolherAno(anos, versao.ano_modelo || consulta.ano_modelo, versao.combustivel || consulta.combustivel);
+      if (!ano) return { fipe: null, aviso: `A FIPE não tem o ano ${consulta.ano_modelo || ''} para essa versão.` };
+      const fipe = await consultarValor({
+        tipo,
+        codigo_fipe: versao.codigo_fipe,
+        marca: { nome: nomeMarcaFipe || consulta.marca },
+        modelo: { nome: versao.nome },
+        ano: { codigo: ano.codigo, nome: ano.nome },
+      });
+      return { fipe, aviso: null };
+    }
+
     if (!codigoMarca) {
       const marca = sugerirMarca(await listarMarcas(tipo), versao.marca || consulta.marca);
       if (!marca) return { fipe: null, aviso: 'Marca não encontrada na FIPE.' };

@@ -178,12 +178,12 @@ Execute [`supabase/schema-crm-v7.sql`](supabase/schema-crm-v7.sql) no SQL Editor
 
 No cadastro de veículo, a placa preenche marca, modelo, versão, anos, cor, combustível e câmbio, e vincula o carro à FIPE. Se houver mais de uma versão possível, o vendedor escolhe a certa. Preço de venda, KM e observações ficam em branco.
 
-A consulta usa um provedor pago de dados veiculares (padrão: API Placas, `wdapi2.com.br`) por meio da Edge Function [`consulta-placa`](supabase/functions/consulta-placa/index.ts). O token fica só no servidor, e cada placa consultada é guardada por 30 dias na tabela `consultas_placa`, então a mesma placa não é cobrada duas vezes.
+A consulta usa a [Consulta Plus](https://consultadeplaca.net/desenvolvedores) por meio da Edge Function [`consulta-placa`](supabase/functions/consulta-placa/index.ts). As 20 primeiras consultas são grátis (bônus do cadastro); depois, R$ 0,07 por placa nova, com saldo pré-pago. A chave fica só no servidor, e cada placa consultada é guardada por 30 dias na tabela `consultas_placa`, então a mesma placa não é cobrada duas vezes.
 
-```bash
-npx supabase secrets set PLACA_API_TOKEN=seu-token
-npx supabase functions deploy consulta-placa
-```
+1. Crie a conta em consultadeplaca.net, confirme o e-mail, aceite os termos da API e gere a chave em *Painel → API*. A chave `cdp_test_` só consulta as placas de teste TST0001 a TST0003; para placas reais use a `cdp_live_`.
+2. No Supabase: *Edge Functions → Secrets → PLACA_API_TOKEN* = a chave.
+
+A API Placas (`wdapi2.com.br`) também está pronta: defina o segredo `PLACA_API_PROVEDOR=apiplacas`.
 
 ## Envio por webhook (alternativa)
 

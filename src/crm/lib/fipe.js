@@ -63,8 +63,53 @@ export const listarAnos = (marca, modelo, tipo) => lista(`/marcas/${marca}/model
 /** "R$ 85.608,00" → 8560800 */
 export const valorEmCentavos = (texto) => Number(String(texto || '').replace(/\D/g, '')) || null;
 
+/** Anos/combustíveis de uma versão pelo código FIPE (API v2 da Parallelum). */
+export async function listarAnosPorCodigo(codigoFipe, tipo) {
+  const chave = `v2anos/${tipoValido(tipo)}/${codigoFipe}`;
+  if (!cacheListas.has(chave)) {
+    const url = `https://fipe.parallelum.com.br/api/v2/${TIPO_V2[tipoValido(tipo)]}/${codigoFipe}/years`;
+    cacheListas.set(
+      chave,
+      fetch(url)
+        .then((r) => {
+          if (r.status === 429) throw new Error('Limite diário da FIPE atingido. Tente amanhã.');
+          if (!r.ok) throw new Error(`A consulta à FIPE falhou (${r.status}).`);
+          return r.json();
+        })
+        .then((lista) => (Array.isArray(lista) ? lista.map((a) => ({ codigo: a.code, nome: a.name })) : []))
+        .catch((erro) => {
+          cacheListas.delete(chave);
+          throw erro;
+        }),
+    );
+  }
+  return cacheListas.get(chave);
+}
+
+/** Valor do mês pelo código FIPE (vínculo feito pela placa, sem códigos de marca/modelo). */
+async function consultarValorPorCodigo(vinculo) {
+  const url = `https://fipe.parallelum.com.br/api/v2/${TIPO_V2[tipoValido(vinculo.tipo)]}/${vinculo.codigo_fipe}/years/${vinculo.ano.codigo}`;
+  const resposta = await fetch(url);
+  if (resposta.status === 429) throw new Error('Limite diário da FIPE atingido. Tente amanhã.');
+  if (!resposta.ok) throw new Error(`A consulta à FIPE falhou (${resposta.status}).`);
+  const dados = await resposta.json();
+  return {
+    ...vinculo,
+    marca: { ...(vinculo.marca || {}), nome: dados.brand || vinculo.marca?.nome },
+    modelo: { ...(vinculo.modelo || {}), nome: dados.model || vinculo.modelo?.nome },
+    valor_centavos: valorEmCentavos(dados.price),
+    codigo_fipe: dados.codeFipe || vinculo.codigo_fipe,
+    referencia: (dados.referenceMonth || '').trim(),
+    consultado_em: new Date().toISOString(),
+  };
+}
+
 /** Valor atual de um carro já vinculado. Devolve o objeto fipe pronto para salvar. */
 export async function consultarValor(vinculo) {
+  if (!vinculo?.marca?.codigo || !vinculo?.modelo?.codigo) {
+    if (vinculo?.codigo_fipe && vinculo?.ano?.codigo) return consultarValorPorCodigo(vinculo);
+    throw new Error('Este carro ainda não está vinculado à FIPE.');
+  }
   const dados = await pegar(
     `/marcas/${vinculo.marca.codigo}/modelos/${vinculo.modelo.codigo}/anos/${vinculo.ano.codigo}`,
     vinculo.tipo,
