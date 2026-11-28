@@ -122,15 +122,6 @@ create table if not exists public.consultas_placa (
 );
 
 
--- Cache da consulta por placa (Edge Function consulta-placa). Cada consulta ao
--- provedor é paga; a mesma placa é reaproveitada por 30 dias. Só a função lê
--- e grava (service role): RLS ligada e nenhuma política para a equipe.
-create table if not exists public.consultas_placa (
-  placa text primary key check (placa ~ '^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$'),
-  dados jsonb not null,
-  consultado_em timestamptz not null default now()
-);
-
 -- -----------------------------------------------------------------------------
 -- 3. FUNÇÕES AUXILIARES
 -- -----------------------------------------------------------------------------
@@ -199,7 +190,6 @@ language sql immutable as $$
     'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
     'aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn')), '[^a-z0-9]+', '-', 'g'));
 $$;
-
 
 -- -----------------------------------------------------------------------------
 -- 4. GATILHOS
@@ -368,7 +358,6 @@ drop trigger if exists followups_depois_inserir on public.followups;
 create trigger followups_depois_inserir after insert on public.followups
   for each row execute function public.followups_depois_inserir();
 
-
 -- -----------------------------------------------------------------------------
 -- 5. AUTOMAÇÕES AGENDADAS
 -- -----------------------------------------------------------------------------
@@ -459,7 +448,6 @@ begin
   return jsonb_build_object('repassados', v_repassados, 'aniversarios', v_aniv, 'estoque_parado', v_parados);
 end; $$;
 
-
 -- -----------------------------------------------------------------------------
 -- 6. CONTATO DE SITE → lead no CRM
 -- Pronto para quando o site da loja enviar o formulário de contato direto
@@ -528,7 +516,6 @@ begin
           false, 'contato-site-1.0', 'site-contato', v_veic.id);
   return v_protocolo;
 end; $$;
-
 
 -- -----------------------------------------------------------------------------
 -- 7. SEGURANÇA (RLS)
