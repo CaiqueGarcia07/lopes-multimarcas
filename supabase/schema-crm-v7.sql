@@ -538,7 +538,6 @@ grant select (slug, marca, modelo, versao, motor, opcionais, descricao, observac
 revoke execute on all functions in schema public from public, anon;
 grant execute on function public.repassar_lead(uuid, text) to authenticated;
 grant execute on function public.executar_automacoes() to authenticated;
-grant execute on function public.registrar_contato_site(text, text, text, text, text) to authenticated;
 grant execute on function public.eh_admin() to authenticated;
 -- Usadas por gatilhos que rodam com o papel de quem salva (inclusive a ficha pública).
 grant execute on function public.slugify(text), public.agora_sp(), public.set_atualizado_em() to anon, authenticated;
@@ -558,6 +557,8 @@ from public, anon, authenticated;
 alter function public.agora_sp() set search_path = public;
 alter function public.gerar_protocolo() set search_path = public;
 alter function public.slugify(text) set search_path = public;
+alter function public.set_atualizado_em() set search_path = public;
+revoke execute on function public.registrar_contato_site(text, text, text, text, text) from authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 8. TEMPO REAL + AGENDADOR
